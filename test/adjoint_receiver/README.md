@@ -19,7 +19,7 @@ The errors are relative L2 norms. A scaled error first multiplies the adjoint ke
 
 ## Running the test
 
-Build the drivers against the objects of a LATTE build, e.g., `make`, or `make latte2=<objdir of src/2d> latte3=<objdir of src/3d>` for another build. Then run `np=8 ./run.sh`. With 8 MPI ranks, the test takes about 6 minutes, mostly for the 3D reference. The scripts need `python3` with `numpy`, `scipy` and `matplotlib`.
+Build the drivers against the objects of a LATTE build, e.g., `make`, or `make latte2=<objdir of src/2d> latte3=<objdir of src/3d>` for another build. Then run `np=8 ./run.sh`. With 8 MPI ranks, the test takes about 1 minute, mostly for the 3D reference. The scripts need `python3` with `numpy`, `scipy` and `matplotlib`.
 
 `2d/analyze.py`, `2d/groups.py` and `3d/analyze.py` print the errors. `2d/plot.py` saves `fig_setup.png`, `fig_kernels.png`, `fig_sweep.png`, `fig_pairs.png`, `fig_vsp.png` and `fig_surface.png` in `2d`.
 

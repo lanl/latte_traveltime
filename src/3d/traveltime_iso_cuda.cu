@@ -23,10 +23,11 @@
 // The GPU runs the same iterations as fast_sweep_forward and
 // fast_sweep_adjoint in module_traveltime_iso.f90: the same eight sweep
 // orders, the same level-by-level parallel sweeping (Detrixhe et al., 2013),
-// the same local solvers, and the same stopping rule. One kernel updates
-// all the points of one level. The points of a level are not neighbors of
-// each other, so the result does not depend on the order in which the GPU
-// updates them, and it equals that of the sequential sweep.
+// the same skipping of points in the forward sweeps, the same local solvers,
+// and the same stopping rule. One kernel updates all the points of one level.
+// The points of a level are not neighbors of each other, so the result does
+// not depend on the order in which the GPU updates them, and it equals that
+// of the sequential sweep.
 //
 // The local solvers repeat the Fortran expressions operation by operation,
 // in double precision. Compiled with --fmad=false, like the Fortran code with
@@ -51,7 +52,8 @@ const int reduce_threads = 256;
 const int reduce_blocks = 512;
 
 //
-// Device buffers, kept between calls and enlarged when needed
+// Device buffers, kept between calls and enlarged when needed; flag marks the
+// active points in the forward solver and the receiver points in the adjoint one
 //
 struct buffers {
     size_t n = 0;
@@ -143,7 +145,7 @@ __device__ level_point point_of_thread(int nx, int ny, int nz, int sx, int sy, i
 }
 
 //
-// Update the points of one level; see fast_sweep_forward in module_traveltime_iso.f90.
+// Update the active points of one level; see fast_sweep_forward in module_traveltime_iso.f90.
 //
 // A point takes the minimum of its eight octant solutions (local_solver_3d).
 // An octant uses, along each axis, the neighbor on one side of the point:
@@ -159,9 +161,10 @@ __device__ level_point point_of_thread(int nx, int ny, int nz, int sx, int sy, i
 //
 __global__ void __launch_bounds__(block_j*block_k) sweep_forward_level(
     int nx, int ny, int nz, int sx, int sy, int sz, int level, int jlo, int klo, int nj, int nk,
-    double dx, double dy, double dz, double huge_value,
+    double dx, double dy, double dz, double huge_value, double tolerance,
     const double *__restrict__ vp, const double *__restrict__ t0, const double *__restrict__ px0,
-    const double *__restrict__ py0, const double *__restrict__ pz0, double *__restrict__ tau)
+    const double *__restrict__ py0, const double *__restrict__ pz0, double *__restrict__ tau,
+    char *__restrict__ active)
 {
     level_point p = point_of_thread(nx, ny, nz, sx, sy, sz, level, jlo, klo, nj, nk);
     if (!p.valid) {
@@ -170,6 +173,13 @@ __global__ void __launch_bounds__(block_j*block_k) sweep_forward_level(
 
     const long long stride[3] = {1, nx, (long long)nx*ny};
     const long long id = p.i + stride[1]*p.j + stride[2]*p.k;
+
+    // A point keeps its value until a neighbor changes
+    if (!active[id]) {
+        return;
+    }
+    active[id] = 0;
+
     const int index[3] = {p.i, p.j, p.k};
     const int n[3] = {nx, ny, nz};
     const double h[3] = {dx, dy, dz};
@@ -182,6 +192,7 @@ __global__ void __launch_bounds__(block_j*block_k) sweep_forward_level(
     // the products of the coefficients a and b of the local solvers
     bool has[3][2];
     double taun[3][2], tn[3][2], aa[3][2], ab[3][2], bb[3][2];
+    double lowest = huge_value;
 #pragma unroll
     for (int m = 0; m < 3; m++) {
         has[m][0] = index[m] > 0;
@@ -197,6 +208,7 @@ __global__ void __launch_bounds__(block_j*block_k) sweep_forward_level(
                 const double sign = s == 0 ? 1 : -1;
                 const long long idn = s == 0 ? id - stride[m] : id + stride[m];
                 taun[m][s] = tau[idn];
+                lowest = fmin(lowest, taun[m][s]);
                 tn[m][s] = taun[m][s]*t0[idn];
                 const double a = p0[m] + t0c/h[m]*sign;
                 const double b = -(taun[m][s]*t0c/h[m]*sign);
@@ -205,6 +217,11 @@ __global__ void __launch_bounds__(block_j*block_k) sweep_forward_level(
                 bb[m][s] = b*b;
             }
         }
+    }
+
+    // Nothing to compute until a neighbor has a traveltime
+    if (lowest >= huge_value) {
+        return;
     }
 
     const double vv = 1.0/(v*v);
@@ -331,6 +348,19 @@ __global__ void __launch_bounds__(block_j*block_k) sweep_forward_level(
                     r3[l][m][o] = fmin(fmin(r2[0][l][m], r2[1][l][o]), r2[2][m][o]);
                 }
                 t = fmin(t, r3[l][m][o]);
+            }
+        }
+    }
+
+    // Threads that share a neighbor write the same value
+    if (tau[id] - t > tolerance) {
+#pragma unroll
+        for (int m = 0; m < 3; m++) {
+            if (has[m][0]) {
+                active[id - stride[m]] = 1;
+            }
+            if (has[m][1]) {
+                active[id + stride[m]] = 1;
             }
         }
     }
@@ -546,13 +576,14 @@ extern "C" void latte_cuda_message(char *text, int len)
 
 //
 // Fast sweeping iterations for the factorized eikonal equation; see forward_iso.
-// The arrays are (nx, ny, nz) in Fortran order. On return, tau is the
+// The arrays are (nx, ny, nz) in Fortran order. A decrease of tau below
+// tolerance does not make the neighbors of a point active. On return, tau is the
 // multiplicative time field, niter the number of iterations and diff the
 // mean change of tau in the last iteration. Returns 0 on success.
 //
 extern "C" int latte_cuda_forward_3d(int nx, int ny, int nz, double dx, double dy, double dz,
     const double *vp, const double *t0, const double *px0, const double *py0, const double *pz0,
-    double *tau, double huge_value, double threshold, int niter_max, int *niter, double *diff)
+    double *tau, double huge_value, double tolerance, double threshold, int niter_max, int *niter, double *diff)
 {
     const size_t n = size_t(nx)*ny*nz;
     if (reserve(n) != 0) {
@@ -561,6 +592,7 @@ extern "C" int latte_cuda_forward_3d(int nx, int ny, int nz, double dx, double d
 
     double *d_vp = buf.a[0], *d_t0 = buf.a[1], *d_px0 = buf.a[2], *d_py0 = buf.a[3], *d_pz0 = buf.a[4];
     double *d_tau = buf.a[5], *d_prev = buf.a[6];
+    char *d_active = buf.flag;
 
     check(cudaMemcpy(d_vp, vp, n*sizeof(double), cudaMemcpyHostToDevice));
     check(cudaMemcpy(d_t0, t0, n*sizeof(double), cudaMemcpyHostToDevice));
@@ -568,6 +600,8 @@ extern "C" int latte_cuda_forward_3d(int nx, int ny, int nz, double dx, double d
     check(cudaMemcpy(d_py0, py0, n*sizeof(double), cudaMemcpyHostToDevice));
     check(cudaMemcpy(d_pz0, pz0, n*sizeof(double), cudaMemcpyHostToDevice));
     check(cudaMemcpy(d_tau, tau, n*sizeof(double), cudaMemcpyHostToDevice));
+    // At the start, all the points are active
+    check(cudaMemset(d_active, 1, n));
 
     int iter = 0;
     double ttdiff = huge_value;
@@ -583,7 +617,8 @@ extern "C" int latte_cuda_forward_3d(int nx, int ny, int nz, double dx, double d
                 level_range r = range_of_level(nx, ny, nz, level);
                 const dim3 grid((r.nj + block_j - 1)/block_j, (r.nk + block_k - 1)/block_k);
                 sweep_forward_level<<<grid, block>>>(nx, ny, nz, sd[0], sd[1], sd[2], level,
-                    r.jlo, r.klo, r.nj, r.nk, dx, dy, dz, huge_value, d_vp, d_t0, d_px0, d_py0, d_pz0, d_tau);
+                    r.jlo, r.klo, r.nj, r.nk, dx, dy, dz, huge_value, tolerance,
+                    d_vp, d_t0, d_px0, d_py0, d_pz0, d_tau, d_active);
             }
         }
         check(cudaGetLastError());

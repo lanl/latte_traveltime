@@ -44,10 +44,10 @@ module traveltime_iso_cuda
         end subroutine latte_cuda_message
 
         function latte_cuda_forward_3d(nx, ny, nz, dx, dy, dz, vp, t0, px0, py0, pz0, tau, &
-                huge_value, threshold, niter_max, niter, diff) result(status) bind(c, name='latte_cuda_forward_3d')
+                huge_value, tolerance, threshold, niter_max, niter, diff) result(status) bind(c, name='latte_cuda_forward_3d')
             import :: c_int, c_double
             integer(kind=c_int), value :: nx, ny, nz, niter_max
-            real(kind=c_double), value :: dx, dy, dz, huge_value, threshold
+            real(kind=c_double), value :: dx, dy, dz, huge_value, tolerance, threshold
             real(kind=c_double), dimension(*) :: vp, t0, px0, py0, pz0, tau
             integer(kind=c_int) :: niter
             real(kind=c_double) :: diff
@@ -110,13 +110,14 @@ contains
     !
     !> The fast sweeping iterations of forward_iso on the GPU. On success, tau
     !> is the final multiplicative time field, niter the number of iterations,
-    !> and diff the mean change of tau in the last iteration. On a failure,
+    !> and diff the mean change of tau in the last iteration. A decrease of tau
+    !> below tolerance does not make the neighbors of a point active. On a failure,
     !> e.g., too little GPU memory, tau, niter and diff stay unchanged.
     !
-    subroutine fast_sweep_forward_gpu(nx, ny, nz, dx, dy, dz, vp, t0, px0, py0, pz0, tau, huge_value, niter, diff)
+    subroutine fast_sweep_forward_gpu(nx, ny, nz, dx, dy, dz, vp, t0, px0, py0, pz0, tau, huge_value, tolerance, niter, diff)
 
         integer, intent(in) :: nx, ny, nz
-        double precision, intent(in) :: dx, dy, dz, huge_value
+        double precision, intent(in) :: dx, dy, dz, huge_value, tolerance
         double precision, dimension(nx, ny, nz), intent(in) :: vp, t0, px0, py0, pz0
         double precision, dimension(nx, ny, nz), intent(inout) :: tau
         integer, intent(inout) :: niter
@@ -126,7 +127,7 @@ contains
         real(kind=c_double) :: r
 
         if (latte_cuda_forward_3d(nx, ny, nz, dx, dy, dz, vp, t0, px0, py0, pz0, tau, &
-                huge_value, dble(sweep_stop_threshold), sweep_niter_max, n, r) == 0) then
+                huge_value, tolerance, dble(sweep_stop_threshold), sweep_niter_max, n, r) == 0) then
             niter = n
             diff = r
         else

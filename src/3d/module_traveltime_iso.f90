@@ -37,6 +37,13 @@ module traveltime_iso
     logical, allocatable, dimension(:, :, :) :: unknown, recrflag
     ! Whether adjsrc holds point sources of the adjoint-state equation
     logical :: point_source = .false.
+    ! Whether the forward sweeps have to compute a point. The new value of a
+    ! point depends only on its six neighbors, so the sweeps skip a point until
+    ! one of its neighbors changes.
+    logical, allocatable, dimension(:, :, :) :: active
+    ! A point keeps every decrease of tau, but a decrease below this value does
+    ! not make its neighbors active
+    double precision, parameter :: tau_tolerance = 1.0d-8
 
     private
     public :: forward_iso
@@ -529,6 +536,11 @@ contains
     !>      doi: 10.1016/j.jcp.2009.05.029
     !>
     !> I made modifications to these schemes for efficiency
+    !>
+    !> A sweep computes only the active points; see
+    !>      Bak et al., 2010, SIAM J. Sci. Comput.,
+    !>      Some improvements for the fast sweeping method
+    !>      doi: 10.1137/090749645
     !
     subroutine fast_sweep_forward(nx, ny, nz, nxd, nyd, nzd, dx, dy, dz, vp, t0, px0, py0, pz0, tau)
 
@@ -540,7 +552,7 @@ contains
         integer :: nxbeg, nxend, nybeg, nyend, nzbeg, nzend
         integer :: i, j, k
         integer :: level, jbeg, jend, kbeg, kend
-        double precision :: txyz1, txyz2, txyz3, txyz4, txyz5, txyz6, txyz7, txyz8
+        double precision :: txyz1, txyz2, txyz3, txyz4, txyz5, txyz6, txyz7, txyz8, tau_new
         logical :: valid1, valid2, valid3, valid4, valid5, valid6, valid7, valid8
 
         if (nxd > 0) then
@@ -576,7 +588,7 @@ contains
             jbeg = ifelse(level <= nx + nz - 1, nybeg, nybeg + (level - (nx + nz - 1))*nyd)
             jend = ifelse(level <= ny, nybeg + (level - 1)*nyd, nyend)
 
-            !$omp parallel do private(i, j, k, txyz1, txyz2, txyz3, txyz4, txyz5, txyz6, txyz7, txyz8, &
+            !$omp parallel do private(i, j, k, txyz1, txyz2, txyz3, txyz4, txyz5, txyz6, txyz7, txyz8, tau_new, &
                 !$omp valid1, valid2, valid3, valid4, valid5, valid6, valid7, valid8) schedule(dynamic)
             do k = kbeg, kend, nzd
                 do j = jbeg, jend, nyd
@@ -588,6 +600,18 @@ contains
                     ! Different from 2D, in 3D, the above condition can satisfy with out-of-range i values.
                     ! This can potentially cause load unbalance, but is the best I can do at this moment.
                     if (i < 1 .or. i > nx) then
+                        cycle
+                    end if
+
+                    if (.not. active(i, j, k)) then
+                        cycle
+                    end if
+                    active(i, j, k) = .false.
+
+                    ! Nothing to compute until a neighbor has a traveltime
+                    if (min(tau(max(i - 1, 1), j, k), tau(min(i + 1, nx), j, k), &
+                            tau(i, max(j - 1, 1), k), tau(i, min(j + 1, ny), k), &
+                            tau(i, j, max(k - 1, 1)), tau(i, j, min(k + 1, nz))) >= huge_value) then
                         cycle
                     end if
 
@@ -691,7 +715,11 @@ contains
                             dx, dy, dz, +1, -1, -1, vp(i, j, k))
                     end if
 
-                    tau(i, j, k) = min(tau(i, j, k), txyz1, txyz2, txyz3, txyz4, txyz5, txyz6, txyz7, txyz8)
+                    tau_new = min(tau(i, j, k), txyz1, txyz2, txyz3, txyz4, txyz5, txyz6, txyz7, txyz8)
+                    if (tau(i, j, k) - tau_new > tau_tolerance) then
+                        call activate_neighbors(i, j, k, nx, ny, nz)
+                    end if
+                    tau(i, j, k) = tau_new
 
                 end do
             end do
@@ -700,6 +728,41 @@ contains
         end do
 
     end subroutine fast_sweep_forward
+
+    !
+    !> Make the six neighbors of a point active. The points of one level share
+    !> neighbors, so two threads can write the same element at the same time.
+    !
+    subroutine activate_neighbors(i, j, k, nx, ny, nz)
+
+        integer, intent(in) :: i, j, k, nx, ny, nz
+
+        if (i > 1) then
+            !$omp atomic write
+            active(i - 1, j, k) = .true.
+        end if
+        if (i < nx) then
+            !$omp atomic write
+            active(i + 1, j, k) = .true.
+        end if
+        if (j > 1) then
+            !$omp atomic write
+            active(i, j - 1, k) = .true.
+        end if
+        if (j < ny) then
+            !$omp atomic write
+            active(i, j + 1, k) = .true.
+        end if
+        if (k > 1) then
+            !$omp atomic write
+            active(i, j, k - 1) = .true.
+        end if
+        if (k < nz) then
+            !$omp atomic write
+            active(i, j, k + 1) = .true.
+        end if
+
+    end subroutine activate_neighbors
 
 #endif
 
@@ -1310,9 +1373,13 @@ contains
         ! start. If the GPU fails, niter stays 0, and the loop runs on the CPU.
         if (use_gpu()) then
             call fast_sweep_forward_gpu(nx, ny, nz, dx, dy, dz, vp, t0, pdxt0, pdyt0, pdzt0, tt, &
-                dble(huge_value), niter, ttdiff)
+                dble(huge_value), tau_tolerance, niter, ttdiff)
         end if
 #endif
+
+        ! At the start, all the points are active
+        allocate (active(1:nx, 1:ny, 1:nz))
+        active = .true.
 
         do while (ttdiff >= sweep_stop_threshold .and. niter < sweep_niter_max)
 
@@ -1330,6 +1397,8 @@ contains
             niter = niter + 1
 
         end do
+
+        deallocate (active)
 
         ! For timing the modeling, commented out for clarity
         time2 = omp_get_wtime()

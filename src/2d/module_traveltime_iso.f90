@@ -34,6 +34,13 @@ module traveltime_iso
     logical, allocatable, dimension(:, :) :: unknown, recrflag
     ! Whether adjsrc holds point sources of the adjoint-state equation
     logical :: point_source = .false.
+    ! Whether the forward sweeps have to compute a point. The new value of a
+    ! point depends only on its four neighbors, so the sweeps skip a point until
+    ! one of its neighbors changes.
+    logical, allocatable, dimension(:, :) :: active
+    ! A point keeps every decrease of tau, but a decrease below this value does
+    ! not make its neighbors active
+    double precision, parameter :: tau_tolerance = 1.0d-8
 
     private
     public :: forward_iso
@@ -330,6 +337,11 @@ contains
     !> A parallel fast sweeping method for the eikonal equation
     !> doi: 10.1016/j.jcp.2012.11.042
     !> with modifications
+    !>
+    !> A sweep computes only the active points; see
+    !> Bak et al., 2010, SIAM J. Sci. Comput.,
+    !> Some improvements for the fast sweeping method
+    !> doi: 10.1137/090749645
     !
     subroutine fast_sweep_forward(nx, nz, nxd, nzd, dx, dz, vp, t0, px0, pz0, tau)
 
@@ -341,7 +353,7 @@ contains
         integer :: nxbeg, nxend, nzbeg, nzend
         integer :: i, j
         integer :: level, jbeg, jend
-        double precision :: txz1, txz2, txz3, txz4
+        double precision :: txz1, txz2, txz3, txz4, tau_new
         logical :: valid1, valid2, valid3, valid4
 
         if (nxd > 0) then
@@ -365,12 +377,23 @@ contains
             jbeg = ifelse(level <= nx, nzbeg, nzbeg + (level - nx)*nzd)
             jend = ifelse(level <= nz, nzbeg + (level - 1)*nzd, nzend)
 
-            !$omp parallel do private(i, j, txz1, txz2, txz3, txz4, valid1, valid2, valid3, valid4) schedule(dynamic)
+            !$omp parallel do private(i, j, txz1, txz2, txz3, txz4, tau_new, valid1, valid2, valid3, valid4) schedule(dynamic)
             do j = jbeg, jend, nzd
 
                 ! The condition is
                 ! abs(i - nxbeg) + abs(j - nzbeg) + 1 = level
                 i = ((level - 1) - abs(j - nzbeg))/nxd + nxbeg
+
+                if (.not. active(i, j)) then
+                    cycle
+                end if
+                active(i, j) = .false.
+
+                ! Nothing to compute until a neighbor has a traveltime
+                if (min(tau(max(i - 1, 1), j), tau(min(i + 1, nx), j), &
+                        tau(i, max(j - 1, 1)), tau(i, min(j + 1, nz))) >= huge_value) then
+                    cycle
+                end if
 
                 txz1 = huge_value
                 txz2 = huge_value
@@ -417,7 +440,11 @@ contains
                         px0(i, j), pz0(i, j), tau(i - 1, j), tau(i, j + 1), dx, dz, +1, -1, vp(i, j))
                 end if
 
-                tau(i, j) = min(tau(i, j), txz1, txz2, txz3, txz4)
+                tau_new = min(tau(i, j), txz1, txz2, txz3, txz4)
+                if (tau(i, j) - tau_new > tau_tolerance) then
+                    call activate_neighbors(i, j, nx, nz)
+                end if
+                tau(i, j) = tau_new
 
             end do
             !$omp end parallel do
@@ -425,6 +452,33 @@ contains
         end do
 
     end subroutine fast_sweep_forward
+
+    !
+    !> Make the four neighbors of a point active. The points of one level share
+    !> neighbors, so two threads can write the same element at the same time.
+    !
+    subroutine activate_neighbors(i, j, nx, nz)
+
+        integer, intent(in) :: i, j, nx, nz
+
+        if (i > 1) then
+            !$omp atomic write
+            active(i - 1, j) = .true.
+        end if
+        if (i < nx) then
+            !$omp atomic write
+            active(i + 1, j) = .true.
+        end if
+        if (j > 1) then
+            !$omp atomic write
+            active(i, j - 1) = .true.
+        end if
+        if (j < nz) then
+            !$omp atomic write
+            active(i, j + 1) = .true.
+        end if
+
+    end subroutine activate_neighbors
 
 #endif
 
@@ -955,6 +1009,10 @@ contains
         ! For timing the modeling, commented out for clarity
         time1 = omp_get_wtime()
 
+        ! At the start, all the points are active
+        allocate (active(1:nx, 1:nz))
+        active = .true.
+
         do while (ttdiff >= sweep_stop_threshold .and. niter < sweep_niter_max)
 
             tt_prev = tt
@@ -967,6 +1025,8 @@ contains
             niter = niter + 1
 
         end do
+
+        deallocate (active)
 
         ! For timing the modeling, commented out for clarity
         time2 = omp_get_wtime()

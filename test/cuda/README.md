@@ -19,13 +19,13 @@ Build LATTE with `use_cuda = on` (see the README of the repository), and run `./
 
 ## Results
 
-With one GPU and 4 MPI ranks of one thread each, all pairs give identical output files, and the whole test takes about 7 minutes. The times depend on the machine:
+With one GPU and 4 MPI ranks of one thread each, all pairs give identical output files, and the whole test takes about 4 minutes. The times depend on the machine:
 
 | Program | CPU (s) | CUDA (s) | Speedup | Files compared |
 |---|---|---|---|---|
-| eikonal | 7.4 | 4.2 | 1.8 | 4 |
-| fatt | 17.5 | 5.8 | 3.0 | 25 |
-| trtt | 145.1 | 62.1 | 2.3 | 32 |
-| tloc | 167.1 | 32.0 | 5.2 | 240 |
+| eikonal | 4.2 | 3.7 | 1.1 | 4 |
+| fatt | 5.9 | 3.9 | 1.5 | 25 |
+| trtt | 80.7 | 53.3 | 1.5 | 32 |
+| tloc | 41.7 | 18.3 | 2.3 | 240 |
 
-The four ranks share the GPU, and the grid is small. The speedup grows with the grid: one shot on a 201 × 201 × 161 grid takes 52 s with `x_eikonal3` and 2.4 s with `x_eikonal3_cuda`.
+The four ranks share the GPU, and the grid is small. The speedup grows with the grid: one shot on a 201 × 201 × 161 grid takes 11 s with `x_eikonal3` and 2.0 s with `x_eikonal3_cuda`.

@@ -14,7 +14,7 @@ Sixteen sources lie on the surface on a 4 × 4 grid, 500 m apart. Every source r
 
 ## Running the example
 
-`run.sh` compiles and runs `create_model_and_geometry.f90`, computes the traveltimes in the true model, runs FATT and plots the results. The Fortran program needs FLIT and RGM, the Python script needs `numpy` and `matplotlib`, and `run.sh` expects the LATTE binaries in `../../bin`. `run.sh` uses 16 MPI ranks, one for each source. With them, the example takes about 30 minutes on a workstation.
+`run.sh` compiles and runs `create_model_and_geometry.f90`, computes the traveltimes in the true model, runs FATT and plots the results. The Fortran program needs FLIT and RGM, the Python script needs `numpy` and `matplotlib`, and `run.sh` expects the LATTE binaries in `../../bin`. `run.sh` uses 16 MPI ranks, one for each source. With them, the example takes about 14 minutes on a workstation.
 
 `plot.py` saves three figures to `figures/`, as PDF and PNG files. `sections` shows vertical sections through the center of the true, initial and inverted models. `depth_slices` shows the true and inverted models at depths of 0.1, 0.25 and 0.4 km. `misfit` shows the data misfit in each iteration, normalized by its initial value.
 

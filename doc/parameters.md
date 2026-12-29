@@ -214,6 +214,10 @@ With `use_cuda = on` (see `src/3d/Makefile`), the build adds the CUDA executable
 
 eikonal writes `shot_<id>_traveltime_p.bin`, and for `elastic-iso` also `shot_<id>_traveltime_s.bin`, to `dir_synthetic`. Each file holds float32 traveltimes, one per receiver in shot-file order. With a `refl` model, a file holds `nrefl + 1` columns, with the receiver index running fastest. The first column holds first arrivals, and column `l + 1` holds the reflection traveltimes of reflector `l`, where `nrefl` is the largest label in `refl`. For `elastic-iso` with `incident_wave = p`, the `_p` file holds P first arrivals and PP reflections. The `_s` file holds a zero first column and PS reflections. With `incident_wave = s`, the `_s` file holds S first arrivals and SS reflections, and the `_p` file holds a zero first column and SP reflections. A snapshot file holds one traveltime field per column of the data file. The fields cover the computational grid, or the shot's subvolume when the adaptive model range is on.
 
+The reflection traveltime of reflector `l` is that of the first wave that comes back from the reflector. The incident wave reaches each point of the reflector at its first-arrival traveltime in the whole model, so it can be a refracted wave. The wave that leaves the reflector stays on the source's side of it. PS and SP waves can also travel behind the reflector and come back. A column without a point of reflector `l` reflects nothing and lets the waves pass. Behind the reflector, the traveltime field of a PP or SS reflection holds the first arrivals of the incident wave, and that of a PS or SP reflection holds the first arrivals of the converted wave that passes the reflector. Receivers there get these traveltimes. Each reflector needs one eikonal solve per shot in acoustic media and three in elastic media.
+
+The reflection traveltimes differ from those in [the LATTE paper](https://doi.org/10.1093/gji/ggaf079) and in earlier versions of LATTE. The largest differences occur at far offsets, where the current traveltimes are usually later. The first arrivals do not change. [example/eikonal](../example/eikonal/README.md) compares the current traveltimes with elastic wavefields and data.
+
 The observed data of fatt, trtt and tloc use the same file names and format in `dir_record`. A negative observed traveltime marks a missing pick, and the inversion ignores it.
 
 ---
@@ -347,7 +351,7 @@ With `refl` in `model_update`, trtt updates the reflectors at the start of every
 
 With `step_max_refl > 0`, the reflector depths also take part in the joint update with the velocities. Their search direction is the Gauss-Newton depth change from the reflection data up to `offset_max_refl`. `refl` always uses the steepest-descent search method.
 
-In an approximate velocity model, the far offsets image a shallow reflector too deep, because their traveltimes are the most sensitive to the velocity. When the offsets exceed about three times the depth of the shallowest reflector, set `offset_max_refl_depth` to one to two times that depth. The reflectors then follow the near offsets, while the velocity update uses all offsets.
+In an approximate velocity model, the far offsets can image a shallow reflector too deep, because their traveltimes are the most sensitive to the velocity. When the offsets exceed about three times the depth of the shallowest reflector, set `offset_max_refl_depth` to one to two times that depth. The reflectors then follow the near offsets, while the velocity update uses all offsets.
 
 ---
 

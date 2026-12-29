@@ -269,7 +269,7 @@ contains
                                     vs(shot_nzbeg:shot_nzend, shot_nybeg:shot_nyend, shot_nxbeg:shot_nxend), &
                                     [dx, dy, dz], [shot_xbeg, shot_ybeg, shot_zbeg], gmtr(ishot), ttp_all, tts_all, &
                                     refl(shot_nzbeg:shot_nzend, shot_nybeg:shot_nyend, shot_nxbeg:shot_nxend), &
-                                    ones_like(ttp_residual), ones_like(tts_residual), energyp_all, energys_all, &
+                                    ones_like(ttp_residual), merge(1.0, 0.0, tts_obs >= 0), energyp_all, energys_all, &
                                     energyr, energyr2)
                             end if
 
@@ -282,7 +282,8 @@ contains
                                     call adjoint_iso_reflection_at_reflector( &
                                         vs(shot_nzbeg:shot_nzend, shot_nybeg:shot_nyend, shot_nxbeg:shot_nxend), &
                                         [dx, dy, dz], [shot_xbeg, shot_ybeg, shot_zbeg], gmtr(ishot), tts_all, &
-                                        refl(shot_nzbeg:shot_nzend, shot_nybeg:shot_nyend, shot_nxbeg:shot_nxend), wgts, energyr2)
+                                        refl(shot_nzbeg:shot_nzend, shot_nybeg:shot_nyend, shot_nxbeg:shot_nxend), wgts, energyr2, &
+                                        ttp_all(:, :, :, 1))
                                 end if
                                 ! PP and PS reflections
                                 call accumulate_reflector_step(irefl, ttp_all(:, :, :, 1), &
@@ -310,7 +311,7 @@ contains
                                     vp(shot_nzbeg:shot_nzend, shot_nybeg:shot_nyend, shot_nxbeg:shot_nxend), &
                                     [dx, dy, dz], [shot_xbeg, shot_ybeg, shot_zbeg], gmtr(ishot), tts_all, ttp_all, &
                                     refl(shot_nzbeg:shot_nzend, shot_nybeg:shot_nyend, shot_nxbeg:shot_nxend), &
-                                    ones_like(tts_residual), ones_like(ttp_residual), energys_all, energyp_all, &
+                                    ones_like(tts_residual), merge(1.0, 0.0, ttp_obs >= 0), energys_all, energyp_all, &
                                     energyr, energyr2)
                             end if
 
@@ -323,7 +324,8 @@ contains
                                     call adjoint_iso_reflection_at_reflector( &
                                         vp(shot_nzbeg:shot_nzend, shot_nybeg:shot_nyend, shot_nxbeg:shot_nxend), &
                                         [dx, dy, dz], [shot_xbeg, shot_ybeg, shot_zbeg], gmtr(ishot), ttp_all, &
-                                        refl(shot_nzbeg:shot_nzend, shot_nybeg:shot_nyend, shot_nxbeg:shot_nxend), wgtp, energyr2)
+                                        refl(shot_nzbeg:shot_nzend, shot_nybeg:shot_nyend, shot_nxbeg:shot_nxend), wgtp, energyr2, &
+                                        tts_all(:, :, :, 1))
                                 end if
                                 ! SS and SP reflections
                                 call accumulate_reflector_step(irefl, tts_all(:, :, :, 1), &
@@ -512,18 +514,20 @@ contains
                             call adjoint_iso_reflection_at_reflector(wp, d, o, gmtr(ishot), ttp_all, rs, &
                                 wgtp, energy)
                             call accumulate_reflector_step(irefl, ttp_all(:, :, :, 1), wp, rs, lam, energy)
-                            call adjoint_iso_reflection_at_reflector(ws, d, o, gmtr(ishot), tts_all, rs, tts_residual, lam)
+                            call adjoint_iso_reflection_at_reflector(ws, d, o, gmtr(ishot), tts_all, rs, tts_residual, lam, &
+                                ttp_all(:, :, :, 1))
                             call adjoint_iso_reflection_at_reflector(ws, d, o, gmtr(ishot), tts_all, rs, &
-                                wgts, energy)
+                                wgts, energy, ttp_all(:, :, :, 1))
                             call accumulate_reflector_step(irefl, ttp_all(:, :, :, 1), wp, rs, lam, energy, ws)
                         case ('s')
                             call adjoint_iso_reflection_at_reflector(wp, d, o, gmtr(ishot), tts_all, rs, tts_residual, lam)
                             call adjoint_iso_reflection_at_reflector(wp, d, o, gmtr(ishot), tts_all, rs, &
                                 wgts, energy)
                             call accumulate_reflector_step(irefl, tts_all(:, :, :, 1), wp, rs, lam, energy)
-                            call adjoint_iso_reflection_at_reflector(ws, d, o, gmtr(ishot), ttp_all, rs, ttp_residual, lam)
+                            call adjoint_iso_reflection_at_reflector(ws, d, o, gmtr(ishot), ttp_all, rs, ttp_residual, lam, &
+                                tts_all(:, :, :, 1))
                             call adjoint_iso_reflection_at_reflector(ws, d, o, gmtr(ishot), ttp_all, rs, &
-                                wgtp, energy)
+                                wgtp, energy, tts_all(:, :, :, 1))
                             call accumulate_reflector_step(irefl, tts_all(:, :, :, 1), wp, rs, lam, energy, ws)
                     end select
 

@@ -78,7 +78,7 @@ This adds `x_eikonal3_cuda`, `x_fatt3_cuda`, `x_trtt3_cuda` and `x_tloc3_cuda` t
 | `nvcc` | CUDA compiler | `nvcc` |
 | `cuda_home` | CUDA Toolkit directory whose `lib64` holds the CUDA runtime library | The parent of the directory of `nvcc` |
 
-For example, `ruby install.rb clean use_cuda=on cuda_arch=sm_80` builds the CUDA executables for GPUs of the architecture `sm_80`. The argument `clean` removes the old objects and executables first. Use it to rebuild from scratch and whenever an option changes, because `make` does not recompile the objects after an option change. [src](src/README.md) describes further build options.
+For example, `ruby install.rb clean use_cuda=on cuda_arch=sm_80` builds the CUDA executables for GPUs of the architecture `sm_80`. The argument `clean` removes the old objects and executables first. Use it after every update of `LATTE` and whenever an option changes, because `make` does not recompile all objects that depend on the change. [src](src/README.md) describes further build options.
 
 # Use
 Each executable reads a parameter file, and [doc/parameters.md](doc/parameters.md) describes the parameters. For example,
@@ -120,6 +120,8 @@ If you use this package in your research and find it useful, please cite it as
 
 # Examples
 Reproducible examples associated with [the LATTE paper](https://academic.oup.com/gji/article/241/2/1275/8046728) are in the `example` directory. Below are some of the figures from the paper. Please refer to the paper for full details. 
+
+The reflection traveltimes of the current version differ from those in the paper, mostly at far offsets, while the first arrivals are the same. [example/eikonal](example/eikonal/README.md) describes the difference and compares the traveltimes with elastic wavefields and data.
 
 <p align="center">
   <img src="doc/forward/vp.png" alt="" width="240"><br>

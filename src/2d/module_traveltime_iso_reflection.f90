@@ -34,7 +34,7 @@ module traveltime_iso_reflection
     public :: adjoint_iso_reflection_elastic
     public :: image_iso_elastic
 
-    private :: reflector_point, backpropagate_time, zero_crossings
+    private :: reflector_point, reflector_side, adjoint_iso_leaving, backpropagate_time, zero_crossings
 
 contains
 
@@ -55,7 +55,7 @@ contains
         real, allocatable, dimension(:, :), intent(out) :: trec
 
         type(source_receiver_geometry) :: sg
-        real, allocatable, dimension(:, :) :: tt0, tt, ttrec
+        real, allocatable, dimension(:, :) :: tt0, tt, ttrec, vr
         integer :: nrefl, i, j, l, h, mx, mz !imin,
         real :: zf, tf
 
@@ -97,9 +97,12 @@ contains
                 end do
             end do
 
-            call forward_iso(v, d, o, sg, tt, ttrec)
-            trec(:, l + 1) = ttrec(:, 1)
-            tall(:, :, l + 1) = tt(:, :)
+            ! The wave that leaves the reflector stays in front of it;
+            ! behind the reflector, the incident wave goes on
+            vr = reflector_side(v, o, geom, refl, l, .true.)
+            call forward_iso(vr, d, o, sg, tt, ttrec, reflector=.true.)
+            trec(:, l + 1) = merge(trec(:, 1), ttrec(:, 1), ttrec(:, 1) == 0)
+            tall(:, :, l + 1) = merge(tt0, tt, vr == 0)
 
             call warn(date_time_compact()//' Shot '//num2str(geom%id)//' reflector ' &
                 //num2str(l)//' traveltime computation completed. ')
@@ -119,13 +122,13 @@ contains
         type(source_receiver_geometry), intent(in) :: geom
         real, dimension(:, :), intent(in) :: tresidual
         real, dimension(:, :, :), allocatable, intent(out) :: tadj
-        !> The receiver-side adjoint field of the reflected leg of each reflector
+        !> The receiver-side adjoint flux of the reflected leg of each reflector
         !> at the points of that reflector, zero elsewhere, as in
         !> adjoint_iso_reflection_at_reflector
         real, dimension(:, :, :), allocatable, intent(out), optional :: trefl
 
         type(source_receiver_geometry) :: sg
-        real, allocatable, dimension(:, :) :: ta, tr
+        real, allocatable, dimension(:, :) :: ta, tr, flux
         integer :: nrefl, i, j, l, h, mx, mz
         integer :: mf = 10
 
@@ -149,8 +152,7 @@ contains
 
             ! Receiver-side reflection adjoint field
             sg = geom
-            call adjoint_iso(v, d, o, sg, tall(:, :, l + 1), tresidual(:, l + 1:l + 1), ta)
-            ta = median_filt(ta)
+            call adjoint_iso_leaving(v, d, o, sg, tall(:, :, l + 1), refl, l, tresidual(:, l + 1:l + 1), ta, flux)
             tadj(:, :, l + 1) = ta
 
             ! Source-side reflection adjoint field
@@ -168,10 +170,10 @@ contains
                         sg%recr(h)%z = o(2) + (i - 1)*dz
                         sg%recr(h)%y = 0
                         sg%recr(h)%x = o(1) + (j - 1)*dx
-                        ! The residual is the value of receiver-side reflection adjoint field
-                        tr(h, 1) = ta(i, j)
+                        ! The source is the flux of the receiver-side reflection adjoint field
+                        tr(h, 1) = flux(i, j)
                         if (present(trefl)) then
-                            trefl(i, j, l) = ta(i, j)
+                            trefl(i, j, l) = flux(i, j)
                         end if
                         h = h + 1
                     end if
@@ -180,7 +182,7 @@ contains
             sg%nr = h - 1
             sg%recr = sg%recr(1:sg%nr)
             tr = tr(1:sg%nr, :)
-            call adjoint_iso(v, d, o, sg, tall(:, :, 1), tr, ta)
+            call adjoint_iso(v, d, o, sg, tall(:, :, 1), tr, ta, receiver='linear')
             tadj(:, :, l + 1) = tadj(:, :, l + 1) + ta
 
             call warn(date_time_compact()//' Shot '//num2str(geom%id)//' reflector ' &
@@ -191,14 +193,14 @@ contains
     end subroutine adjoint_iso_reflection
 
     !
-    !> The receiver-side adjoint fields of the reflection legs at the points of
+    !> The receiver-side adjoint fluxes of the reflection legs at the points of
     !> each reflector (zero elsewhere), driven by tresidual: the reflection
     !> residuals, or the data weights of the misfit. tall(:, :, l + 1) is the
     !> traveltime field of the reflected leg of reflector l and v its velocity.
-    !> It solves only these legs, one adjoint equation per reflector, and
-    !> applies the same median filter as adjoint_iso_reflection.
+    !> It solves only these legs, one adjoint equation per reflector. Converted
+    !> waves need the traveltime of the incident wave, tinc.
     !
-    subroutine adjoint_iso_reflection_at_reflector(v, d, o, geom, tall, refl, tresidual, trefl)
+    subroutine adjoint_iso_reflection_at_reflector(v, d, o, geom, tall, refl, tresidual, trefl, tinc)
 
         real, dimension(:, :), intent(in) :: v, refl
         real, dimension(:, :, :), intent(in) :: tall
@@ -206,18 +208,16 @@ contains
         type(source_receiver_geometry), intent(in) :: geom
         real, dimension(:, :), intent(in) :: tresidual
         real, dimension(:, :, :), allocatable, intent(out) :: trefl
+        real, dimension(:, :), intent(in), optional :: tinc
 
-        real, allocatable, dimension(:, :) :: ta
+        real, allocatable, dimension(:, :) :: ta, flux
         integer :: nrefl, l
 
         nrefl = nint(maxval(refl))
         trefl = zeros(size(v, 1), size(v, 2), max(nrefl, 1))
         do l = 1, nrefl
-            call adjoint_iso(v, d, o, geom, tall(:, :, l + 1), tresidual(:, l + 1:l + 1), ta)
-            ta = median_filt(ta)
-            where (nint(refl) == l)
-                trefl(:, :, l) = ta
-            end where
+            call adjoint_iso_leaving(v, d, o, geom, tall(:, :, l + 1), refl, l, tresidual(:, l + 1:l + 1), ta, flux, tinc)
+            trefl(:, :, l) = flux
         end do
 
     end subroutine adjoint_iso_reflection_at_reflector
@@ -297,7 +297,7 @@ contains
         real, allocatable, dimension(:, :), intent(out) :: tprec, tsrec
 
         type(source_receiver_geometry) :: sg
-        real, allocatable, dimension(:, :) :: ttp0, ttp, ttprec, tts, ttsrec
+        real, allocatable, dimension(:, :) :: ttp0, ttp, ttprec, tts, ttsrec, vr, ttb, ttbrec
         integer :: nrefl, i, j, l, h, mx, mz
         real :: zf, tf
 
@@ -344,14 +344,34 @@ contains
                 end do
             end do
 
-            ! p, reflector time = tp, velocity = vp
-            call forward_iso(vp, d, o, sg, ttp, ttprec)
-            tprec(:, l + 1) = ttprec(:, 1)
-            tpall(:, :, l + 1) = ttp(:, :)
-            ! s, reflector time = tp, velocity = vs
-            call forward_iso(vs, d, o, sg, tts, ttsrec)
-            tsrec(:, l + 1) = ttsrec(:, 1)
-            tsall(:, :, l + 1) = tts(:, :)
+            ! p, reflector time = tp, velocity = vp; the wave that leaves the reflector
+            ! stays in front of it, and behind the reflector the incident wave goes on
+            vr = reflector_side(vp, o, geom, refl, l, .true.)
+            call forward_iso(vr, d, o, sg, ttp, ttprec, reflector=.true.)
+            tprec(:, l + 1) = merge(tprec(:, 1), ttprec(:, 1), ttprec(:, 1) == 0)
+            tpall(:, :, l + 1) = merge(ttp0, ttp, vr == 0)
+            ! s, reflector time = tp, velocity = vs; first behind the reflector, where a wave
+            ! that is faster than the incident wave comes back to the reflector earlier
+            call forward_iso(reflector_side(vs, o, geom, refl, l, .false.), d, o, sg, ttb, ttbrec, reflector=.true.)
+            h = 1
+            do j = 1, mx
+                do i = 1, mz
+                    if (nint(refl(i, j)) == l) then
+                        call reflector_point(refl(i, j) - l, i, mz, ttb(:, j), zf, tf)
+                        ! No time (zero) where the medium behind the reflector has a zero vs
+                        if (tf > 0) then
+                            sg%srcr(h)%t0 = min(sg%srcr(h)%t0, tf)
+                        end if
+                        h = h + 1
+                    end if
+                end do
+            end do
+            vr = reflector_side(vs, o, geom, refl, l, .true.)
+            call forward_iso(vr, d, o, sg, tts, ttsrec, reflector=.true.)
+            tsrec(:, l + 1) = merge(ttbrec(:, 1), ttsrec(:, 1), ttsrec(:, 1) == 0)
+            ! The field behind the reflector, also at the reflector where it is earlier
+            tsall(:, :, l + 1) = merge(ttb, tts, vr == 0 .or. (ttb > 0 .and. ttb < tts &
+                .and. spread(any(nint(refl) == l, 1), 1, mz)))
 
             call warn(date_time_compact()//' Shot '//num2str(geom%id)//' reflector ' &
                 //num2str(l)//' traveltime computation completed. ')
@@ -372,13 +392,13 @@ contains
         type(source_receiver_geometry), intent(in) :: geom
         real, dimension(:, :), intent(in) :: tpresidual, tsresidual
         real, dimension(:, :, :), allocatable, intent(out) :: tpadj, tsadj
-        !> The receiver-side adjoint fields of the reflected legs at the points
+        !> The receiver-side adjoint fluxes of the reflected legs at the points
         !> of each reflector, zero elsewhere: tprefl of the same-wave
         !> reflection (velocity vp) and tsrefl of the converted one (velocity vs)
         real, dimension(:, :, :), allocatable, intent(out), optional :: tprefl, tsrefl
 
         type(source_receiver_geometry) :: sg
-        real, allocatable, dimension(:, :) :: tpa, tsa, tr
+        real, allocatable, dimension(:, :) :: tpa, tsa, tr, fluxp, fluxs
         integer :: nrefl, i, j, l, h, mx, mz
         integer :: mf = 10
 
@@ -410,10 +430,20 @@ contains
             ! PP reflection
             ! Receiver-side reflection adjoint field -- for vp
             sg = geom
-            call adjoint_iso(vp, d, o, sg, tpall(:, :, l + 1), tpresidual(:, l + 1:l + 1), tpa)
-            tpa = median_filt(tpa)
+            call adjoint_iso_leaving(vp, d, o, sg, tpall(:, :, l + 1), refl, l, tpresidual(:, l + 1:l + 1), tpa, fluxp)
             tpadj(:, :, l + 1) = tpa
 
+            ! PS reflection
+            ! Receiver-side reflection adjoint field -- for vs
+            sg = geom
+            call adjoint_iso_leaving(vs, d, o, sg, tsall(:, :, l + 1), refl, l, tsresidual(:, l + 1:l + 1), tsa, fluxs, &
+                tpall(:, :, 1))
+            tsadj(:, :, l + 1) = tsa
+            if (present(tsrefl)) then
+                tsrefl(:, :, l) = fluxs
+            end if
+
+            ! PP and PS reflections
             ! Source-side reflection adjoint field -- for vp
             ! Allocate a much longer array, because along z, a refletor can quasi-vertical,
             ! resulting in more pixels in total than mx
@@ -429,10 +459,10 @@ contains
                         sg%recr(h)%z = o(2) + (i - 1)*dz
                         sg%recr(h)%y = 0
                         sg%recr(h)%x = o(1) + (j - 1)*dx
-                        ! The residual is the value of receiver-side reflection adjoint field
-                        tr(h, 1) = tpa(i, j)
+                        ! The source is the flux of the receiver-side reflection adjoint fields
+                        tr(h, 1) = fluxp(i, j) + fluxs(i, j)
                         if (present(tprefl)) then
-                            tprefl(i, j, l) = tpa(i, j)
+                            tprefl(i, j, l) = fluxp(i, j)
                         end if
                         h = h + 1
                     end if
@@ -442,48 +472,8 @@ contains
             sg%recr = sg%recr(1:sg%nr)
             tr = tr(1:sg%nr, :)
             ! The base traveltime field here is the transmission field
-            call adjoint_iso(vp, d, o, sg, tpall(:, :, 1), tr, tpa)
+            call adjoint_iso(vp, d, o, sg, tpall(:, :, 1), tr, tpa, receiver='linear')
             tpadj(:, :, l + 1) = tpadj(:, :, l + 1) + tpa
-
-            ! PS reflection
-            ! Receiver-side reflection adjoint field -- for vs
-            sg = geom
-            call adjoint_iso(vs, d, o, sg, tsall(:, :, l + 1), tsresidual(:, l + 1:l + 1), tsa)
-            tsa = median_filt(tsa)
-            tsadj(:, :, l + 1) = tsa
-            if (present(tsrefl)) then
-                where (nint(refl) == l)
-                    tsrefl(:, :, l) = tsa
-                end where
-            end if
-
-            !            ! Source-side reflection adjoint field -- for vp
-            !            ! Allocate a much longer array, because along z, a refletor can quasi-vertical,
-            !            ! resulting in more pixels in total than mx
-            !            sg%nr = mf*mx
-            !            deallocate(sg%recr)
-            !            allocate(sg%recr(1:sg%nr))
-            !            tr = zeros(mf*mx, 1)
-            !            h = 1
-            !            do j = 1, mx
-            !                do i = 1, mz
-            !                    if (nint(refl(i, j)) == l) then
-            !                        ! The locations of effective receivers are reflectors
-            !                        sg%recr(h)%z = (i - 1)*dz
-            !                        sg%recr(h)%y = 0
-            !                        sg%recr(h)%x = (j - 1)*dx
-            !                        ! The residual is the value of receiver-side reflection adjoint field
-            !                        tr(h, 1) = tsa(i, j)
-            !                        h = h + 1
-            !                    end if
-            !                end do
-            !            end do
-            !            sg%nr = h - 1
-            !            sg%recr = sg%recr(1:sg%nr)
-            !            tr = tr(1:sg%nr, :)
-            !            ! The base traveltime field here is the transmission field
-            !            call adjoint_iso(vp, d, o, sg, tpall(:, :, 1), tr, tpa)
-            !            tpadj(:, :, l + 1) = tpadj(:, :, l + 1) + tpa
 
             call warn(date_time_compact()//' Shot '//num2str(geom%id)//' reflector ' &
                 //num2str(l)//' adjoint field computation completed. ')
@@ -585,10 +575,161 @@ contains
             tf = tcol(mz)
         else
             w = zf - (k - 1)
-            tf = (1.0 - w)*tcol(k) + w*tcol(k + 1)
+            if (tcol(k) > 0 .and. tcol(k + 1) == 0) then
+                ! No traveltime at one of the two grid points, where the velocity is
+                ! zero: the trend of the column on the other side
+                tf = tcol(k) + w*(tcol(k) - tcol(max(k - 1, 1)))
+            else if (tcol(k) == 0 .and. tcol(k + 1) > 0) then
+                tf = tcol(k + 1) + (1.0 - w)*(tcol(k + 1) - tcol(min(k + 2, mz)))
+            else
+                tf = (1.0 - w)*tcol(k) + w*tcol(k + 1)
+            end if
         end if
 
     end subroutine reflector_point
+
+    !
+    !> Velocity for the wave that leaves reflector l: v in front of the reflector
+    !> (front = .true., the side of the source) or behind it, and zero on the other side
+    !
+    function reflector_side(v, o, geom, refl, l, front) result(w)
+
+        real, dimension(:, :), intent(in) :: v, refl
+        real, dimension(1:2), intent(in) :: o
+        type(source_receiver_geometry), intent(in) :: geom
+        integer, intent(in) :: l
+        logical, intent(in) :: front
+        real, allocatable, dimension(:, :) :: w
+
+        integer, allocatable, dimension(:) :: kr
+        integer :: i, j, jl, jr, k, k1, k2, m, s, mx, mz
+        real :: zf, ve
+
+        mz = size(v, 1)
+        mx = size(v, 2)
+        w = v
+
+        ! Whether the source is above the reflector point (i, j) in the column nearest to
+        ! the source; s = -1 keeps the upper side, s = 1 the lower
+        j = max(minloc(abs(o(1) + regspace(0, 1, mx - 1)*dx - geom%srcr(1)%x), 1, any(nint(refl) == l, 1)), 1)
+        i = minloc(abs(refl(:, j) - l), 1)
+        s = merge(-1, 1, (geom%srcr(1)%z <= o(2) + (i - 1)*dz) .eqv. front)
+
+        ! kr(j) is the last grid point of column j on or behind the reflector
+        allocate (kr(1:mx))
+        kr = 0
+        do j = 1, mx
+            ! From the kept side on
+            do i = merge(1, mz, s < 0), merge(mz, 1, s < 0), -s
+                if (nint(refl(i, j)) == l) then
+
+                    ! The grid point on or behind the reflector, and the two before it
+                    zf = min(max(i + refl(i, j) - l, 1.0), real(mz))
+                    k = merge(ceiling(zf), floor(zf), s < 0)
+                    k1 = min(max(k + s, 1), mz)
+                    k2 = min(max(k + 2*s, 1), mz)
+
+                    ! It takes the velocity of the kept side at the reflector: the linear
+                    ! trend of the kept side, limited by the values at the two grid points
+                    ve = v(k1, j) + abs(zf - k1)*(v(k1, j) - v(k2, j))
+                    w(k, j) = min(max(ve, min(v(k, j), v(k1, j))), max(v(k, j), v(k1, j)))
+                    kr(j) = k
+
+                end if
+            end do
+        end do
+
+        ! Zero velocity behind the reflector. A reflector point may lie off its grid point
+        ! by rounding, so each column keeps one more grid point than the reflector reaches
+        ! in this column and the two next to it, not faster than the velocity at the reflector.
+        do j = 1, mx
+            if (kr(j) > 0) then
+                jl = max(j - 1, 1)
+                jr = min(j + 1, mx)
+                if (s < 0) then
+                    m = min(maxval(kr(jl:jr)) + 1, mz)
+                    w(kr(j) + 1:m, j) = min(v(kr(j) + 1:m, j), w(kr(j), j))
+                    w(m + 1:mz, j) = 0
+                else
+                    m = max(minval(kr(jl:jr), mask=kr(jl:jr) > 0) - 1, 1)
+                    w(m:kr(j) - 1, j) = min(v(m:kr(j) - 1, j), w(kr(j), j))
+                    w(1:m - 1, j) = 0
+                end if
+            end if
+        end do
+
+    end function
+
+    !
+    !> Adjoint field ta of the wave that leaves reflector l; t is its traveltime. As in the
+    !> forward solve, it exists in front of the reflector only. It ends at the grid points next
+    !> to the reflector, where the wave starts, and flux is the adjoint flux that arrives
+    !> there, stored at the reflector points: the source of the adjoint field of the incident
+    !> wave. A converted wave (tinc is the traveltime of the incident wave) also travels behind
+    !> the reflector. Its adjoint field passes the reflector where the wave comes from there.
+    !
+    subroutine adjoint_iso_leaving(v, d, o, geom, t, refl, l, tresidual, ta, flux, tinc)
+
+        real, dimension(:, :), intent(in) :: v, t, refl, tresidual
+        real, dimension(1:2), intent(in) :: d, o
+        type(source_receiver_geometry), intent(in) :: geom
+        integer, intent(in) :: l
+        real, allocatable, dimension(:, :), intent(out) :: ta, flux
+        real, dimension(:, :), intent(in), optional :: tinc
+
+        logical, allocatable, dimension(:, :) :: ends
+        integer :: i, j, k, i1, i2, j1, j2, mx, mz
+        real :: zf, tf, ti
+
+        mz = size(v, 1)
+        mx = size(v, 2)
+
+        ! The grid points next to the reflector where the wave starts: all of them, except
+        ! where a converted wave arrives at the reflector before the incident wave
+        ends = falses(mz, mx)
+        do j = 1, mx
+            do i = 1, mz
+                if (nint(refl(i, j)) == l) then
+                    call reflector_point(refl(i, j) - l, i, mz, t(:, j), zf, tf)
+                    ti = tf
+                    if (present(tinc)) then
+                        call reflector_point(refl(i, j) - l, i, mz, tinc(:, j), zf, ti)
+                    end if
+                    if (tf >= (1 - float_small)*ti) then
+                        ends(floor(zf) + 1:ceiling(zf) + 1, j) = .true.
+                    end if
+                end if
+            end do
+        end do
+
+        if (present(tinc)) then
+            call adjoint_iso(v, d, o, geom, t, tresidual, ta, ends=ends)
+        else
+            call adjoint_iso(reflector_side(v, o, geom, refl, l, .true.), d, o, geom, t, tresidual, ta, ends=ends)
+        end if
+
+        ! The flux from the neighbors with larger traveltimes
+        flux = zeros(mz, mx)
+        do j = 1, mx
+            do i = 1, mz
+                if (nint(refl(i, j)) == l .and. ends(i, j)) then
+                    zf = min(max(i + refl(i, j) - l, 1.0), real(mz))
+                    j1 = max(j - 1, 1)
+                    j2 = min(j + 1, mx)
+                    do k = floor(zf), ceiling(zf)
+                        i1 = max(k - 1, 1)
+                        i2 = min(k + 1, mz)
+                        flux(i, j) = flux(i, j) &
+                            + (max(t(i1, j) - t(k, j), 0.0)*ta(i1, j) + max(t(i2, j) - t(k, j), 0.0)*ta(i2, j))*dx/dz &
+                            + (max(t(k, j1) - t(k, j), 0.0)*ta(k, j1) + max(t(k, j2) - t(k, j), 0.0)*ta(k, j2))*dz/dx
+                    end do
+                end if
+            end do
+        end do
+
+        ta = median_filt(ta)
+
+    end subroutine
 
     !
     !> Receiver-side time ttr(x) = max_r [tobs_r - Tr_r(x)] over the receivers

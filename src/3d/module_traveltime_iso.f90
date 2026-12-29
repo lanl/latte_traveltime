@@ -1269,18 +1269,20 @@ contains
     !
     !> Fast sweeping factorized eikonal solver
     !
-    subroutine forward_iso(v, d, o, geom, t, trec)
+    subroutine forward_iso(v, d, o, geom, t, trec, reflector)
 
         real, dimension(:, :, :), intent(in) :: v
         real, dimension(1:3), intent(in) :: d, o
         type(source_receiver_geometry), intent(in) :: geom
         real, allocatable, dimension(:, :, :), intent(out) :: t
         real, allocatable, dimension(:, :), intent(out) :: trec
+        !> Whether the source points are the points of a reflector
+        logical, intent(in), optional :: reflector
 
         double precision, allocatable, dimension(:, :, :) :: tt, tt_prev, vp
         double precision :: dx, dy, dz, ox, oy, oz
         integer :: nx, ny, nz, niter, i, l, isx, isy, isz, irx, iry, irz, itx, ity, itz
-        double precision :: ttdiff, vsource, dsx, dsy, dsz
+        double precision :: ttdiff, vsource, dsx, dsy, dsz, tstart
         integer :: sw
         integer(kind=8) :: key
         integer(kind=8), allocatable, dimension(:) :: cellkey
@@ -1345,6 +1347,35 @@ contains
             end if
         end do
         !$omp end parallel do
+
+        ! The points of a reflector start at their own times, tau = t/t0, and only
+        ! at the grid points next to them. With tau = 1, a reflector point starts
+        ! too early where t0 comes from another point with a higher velocity.
+        if (present(reflector)) then
+            if (reflector) then
+                tt = huge_value
+                do i = 1, geom%ns
+                    if (source_inside(i)) then
+                        vsource = get_point_value_inside(dble([geom%srcr(i)%x, geom%srcr(i)%y, geom%srcr(i)%z]), &
+                            [nx, ny, nz], [ox, oy, oz], [dx, dy, dz], vp)
+                        do isz = floor((geom%srcr(i)%z - oz)/dz) + 1, ceiling((geom%srcr(i)%z - oz)/dz) + 1
+                            do isy = max(nint((geom%srcr(i)%y - oy)/dy), 1), min(nint((geom%srcr(i)%y - oy)/dy) + 2, ny)
+                                do isx = max(nint((geom%srcr(i)%x - ox)/dx), 1), min(nint((geom%srcr(i)%x - ox)/dx) + 2, nx)
+                                    if (vp(isx, isy, isz) /= 0) then
+                                        dsx = ox + (isx - 1)*dx - geom%srcr(i)%x
+                                        dsy = oy + (isy - 1)*dy - geom%srcr(i)%y
+                                        dsz = oz + (isz - 1)*dz - geom%srcr(i)%z
+                                        tstart = geom%srcr(i)%t0 + sqrt(dsx**2 + dsy**2 + dsz**2)/vsource
+                                        tt(isx, isy, isz) = min(tt(isx, isy, isz), &
+                                            max(tstart, float_tiny)/max(t0(isx, isy, isz), float_tiny))
+                                    end if
+                                end do
+                            end do
+                        end do
+                    end if
+                end do
+            end if
+        end if
 
         !        ! As a comparison, the nearest grid point approach is
         !        !$omp parallel do private(i, isx, isy, isz, itx, ity, itz)
@@ -1489,7 +1520,7 @@ contains
     !> the sources of nearby receivers add up, and the field of a receiver
     !> passes through the grid points of the others.
     !
-    subroutine adjoint_iso(v, d, o, geom, t, tresidual, tadj, receiver)
+    subroutine adjoint_iso(v, d, o, geom, t, tresidual, tadj, receiver, ends)
 
         real, dimension(:, :, :), intent(in) :: v, t
         real, dimension(1:3), intent(in) :: d, o
@@ -1497,6 +1528,8 @@ contains
         real, dimension(:, :), intent(in) :: tresidual
         real, dimension(:, :, :), allocatable, intent(out) :: tadj
         character(len=*), intent(in), optional :: receiver
+        !> Grid points where the adjoint field ends; it is zero there
+        logical, dimension(:, :, :), intent(in), optional :: ends
 
         double precision, allocatable, dimension(:, :, :) :: vp, lambda_prev
         integer :: nx, ny, nz, iter, i, irx, iry, irz, a, b, c !, j, k
@@ -1523,6 +1556,9 @@ contains
         end if
 
         recrflag = falses(nx, ny, nz)
+        if (present(ends)) then
+            recrflag = permute(ends, 321)
+        end if
         lambda = zeros(nx, ny, nz)
         lambda_prev = zeros(nx, ny, nz)
         lambda_diff = huge_value
@@ -1551,7 +1587,9 @@ contains
                     end if
                 end if
             end do
-            lambda = huge_value
+            where (.not. recrflag)
+                lambda = huge_value
+            end where
 
         else
 

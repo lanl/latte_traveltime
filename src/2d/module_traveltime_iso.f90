@@ -918,18 +918,20 @@ contains
     !
     !> Fast sweeping factorized eikonal solver
     !
-    subroutine forward_iso(v, d, o, geom, t, trec)
+    subroutine forward_iso(v, d, o, geom, t, trec, reflector)
 
         real, dimension(:, :), intent(in) :: v
         real, dimension(1:2), intent(in) :: d, o
         type(source_receiver_geometry), intent(in) :: geom
         real, allocatable, dimension(:, :), intent(out) :: t
         real, allocatable, dimension(:, :), intent(out) :: trec
+        !> Whether the source points are the points of a reflector
+        logical, intent(in), optional :: reflector
 
         double precision, allocatable, dimension(:, :) :: tt_prev, vp
         double precision :: dx, dz, ox, oz
         integer :: nx, nz, niter, i, l, isx, isz, irx, irz, itx, itz
-        double precision :: ttdiff, vsource, dsx, dsz
+        double precision :: ttdiff, vsource, dsx, dsz, tstart
         integer :: sw
         integer(kind=8) :: key
         integer(kind=8), allocatable, dimension(:) :: cellkey
@@ -987,6 +989,30 @@ contains
             end if
         end do
         !$omp end parallel do
+
+        ! The points of a reflector start at their own times, tau = t/t0, and only
+        ! at the grid points next to them. With tau = 1, a reflector point starts
+        ! too early where t0 comes from another point with a higher velocity.
+        if (present(reflector)) then
+            if (reflector) then
+                tt = huge_value
+                do i = 1, geom%ns
+                    if (source_inside(i)) then
+                        vsource = get_point_value_inside(dble([geom%srcr(i)%x, geom%srcr(i)%z]), [nx, nz], [ox, oz], [dx, dz], vp)
+                        do isz = floor((geom%srcr(i)%z - oz)/dz) + 1, ceiling((geom%srcr(i)%z - oz)/dz) + 1
+                            do isx = max(nint((geom%srcr(i)%x - ox)/dx), 1), min(nint((geom%srcr(i)%x - ox)/dx) + 2, nx)
+                                if (vp(isx, isz) /= 0) then
+                                    dsx = ox + (isx - 1)*dx - geom%srcr(i)%x
+                                    dsz = oz + (isz - 1)*dz - geom%srcr(i)%z
+                                    tstart = geom%srcr(i)%t0 + sqrt(dsx**2 + dsz**2)/vsource
+                                    tt(isx, isz) = min(tt(isx, isz), max(tstart, float_tiny)/max(t0(isx, isz), float_tiny))
+                                end if
+                            end do
+                        end do
+                    end if
+                end do
+            end if
+        end if
 
         !        ! In comparison, the nearest grid point approach is
         !        !$omp parallel do private(i, isx, isz, itx, itz)
@@ -1111,7 +1137,7 @@ contains
     !> the sources of nearby receivers add up, and the field of a receiver
     !> passes through the grid points of the others.
     !
-    subroutine adjoint_iso(v, d, o, geom, t, tresidual, tadj, receiver)
+    subroutine adjoint_iso(v, d, o, geom, t, tresidual, tadj, receiver, ends)
 
         real, dimension(:, :), intent(in) :: v, t
         real, dimension(1:2), intent(in) :: d, o
@@ -1119,6 +1145,8 @@ contains
         real, dimension(:, :), intent(in) :: tresidual
         real, dimension(:, :), allocatable, intent(out) :: tadj
         character(len=*), intent(in), optional :: receiver
+        !> Grid points where the adjoint field ends; it is zero there
+        logical, dimension(:, :), intent(in), optional :: ends
 
         double precision, allocatable, dimension(:, :) :: vp, lambda_prev
         integer :: nx, nz, iter, i, irx, irz, a, b !, j
@@ -1142,6 +1170,9 @@ contains
         end if
 
         recrflag = falses(nx, nz)
+        if (present(ends)) then
+            recrflag = transpose(ends)
+        end if
         lambda = zeros(nx, nz)
         lambda_prev = zeros(nx, nz)
         lambda_diff = huge_value
@@ -1166,7 +1197,9 @@ contains
                     end if
                 end if
             end do
-            lambda = huge_value
+            where (.not. recrflag)
+                lambda = huge_value
+            end where
 
         else
 

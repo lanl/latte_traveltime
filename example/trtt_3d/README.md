@@ -10,16 +10,4 @@ This example inverts first-arrival and reflection traveltimes for the P-wave vel
 
 `run.sh` creates the models and the geometry, and computes the first-arrival and reflection traveltimes in the true model with `x_eikonal3` and `param_eikonal.rb`. It then runs three inversions of 6 iterations with `x_trtt3`. `param_first_arrivals.rb` inverts the first arrivals only, because it gives the reflections zero weight. `param_trtt.rb` inverts the velocity and the reflector from no reflector. `param_true_reflectors.rb` inverts the velocity with the true reflector fixed. Finally, `plot.py` prints the errors and saves `fig_models.png`, `fig_reflector.png`, `fig_convergence.png` and `fig_traveltimes.png`.
 
-With a build that has `use_cuda = on`, `suffix=_cuda ./run.sh` runs `x_eikonal3_cuda` and `x_trtt3_cuda`, which give the same results. The example needs `python3` with `numpy` and `matplotlib`, and it expects the LATTE executables in `../../bin`. With 4 MPI ranks, it takes about 12 minutes with the CUDA executables, and longer with the CPU ones.
-
-## Results
-
-The RMS velocity errors after 6 iterations, from 32.9 m/s in the starting model, are:
-
-| Inversion | Vp RMS error (m/s) |
-|---|---|
-| First arrivals only | 31.5 |
-| TRTT | 33.1 |
-| True reflector fixed | 12.3 |
-
-TRTT images the reflector within 4.9 m on average in the interior, 50 m from the sides, and its data misfit falls to 18% of the starting one. Its velocity, however, does not improve in 6 iterations. The anomaly lies close above the reflector, and the refined reflector absorbs most of its traveltime effect. The inversion with the true reflector shows how much the reflections could add.
+With a build that has `use_cuda = on`, `suffix=_cuda ./run.sh` runs `x_eikonal3_cuda` and `x_trtt3_cuda`, which give the same results. The example needs `python3` with `numpy` and `matplotlib`, and it expects the LATTE executables in `../../bin`.

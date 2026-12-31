@@ -121,7 +121,7 @@ If you use this package in your research and find it useful, please cite it as
 # Examples
 Reproducible examples associated with [the LATTE paper](https://academic.oup.com/gji/article/241/2/1275/8046728) are in the `example` directory. Below are some of the figures from the paper. Please refer to the paper for full details. 
 
-The reflection traveltimes of the current version differ from those in the paper, mostly at far offsets, while the first arrivals are the same. [example/eikonal](example/eikonal/README.md) describes the difference and compares the traveltimes with elastic wavefields and data.
+The reflection traveltimes of the current version differ from those in the paper, mostly at far offsets, while the first arrivals are the same. The 2D forward modeling figures below show the current version. [example/eikonal](example/eikonal/README.md) describes the difference and compares the traveltimes with elastic wavefields and data.
 
 <p align="center">
   <img src="doc/forward/vp.png" alt="" width="240"><br>
@@ -129,7 +129,7 @@ The reflection traveltimes of the current version differ from those in the paper
   <img src="doc/forward/elastic_p_ps2.png" alt="" width="240"><br>
   <img src="doc/forward/data_p.png" alt="" width="240"><br>
 </p>
-<p align="center"><strong>2D forward modeling. From top to bottom: Vp (Vs is scaled based on Vp), PP traveltime field, PS transmission-reflection traveltime field, P traveltime data. Reflector position plot is not shown here. </strong> </p>
+<p align="center"><strong>2D forward modeling. From top to bottom: Vp (Vs is scaled based on Vp), P first-arrival traveltime field, PS transmission-reflection traveltime field with reflector 2 (red line), P traveltime data (PP1 merges with P at far offsets). Reflector 1 is not shown here. </strong> </p>
 
 <p align="center">
   <img src="doc/fatt/vp.png" alt="" width="240"><br>

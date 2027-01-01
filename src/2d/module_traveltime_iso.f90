@@ -1,5 +1,5 @@
 !
-! © 2024-2026. Triad National Security, LLC. All rights reserved.
+! © 2024-2027. Triad National Security, LLC. All rights reserved.
 !
 ! This program was produced under U.S. Government contract 89233218CNA000001
 ! for Los Alamos National Laboratory (LANL), which is operated by
@@ -597,25 +597,12 @@ contains
     end subroutine fast_sweep_adjoint
 
     !
-    !> Background time field of a source of one or many points: at every
-    !> grid point the analytic time from the source point that arrives
-    !> first, t0 = min_l (|x - s_l|/v_l + t0_l), and its derivatives, into
-    !> the module arrays t0, pdxt0, pdzt0.
+    !> Background time field: at every grid point, the analytic time from the source
+    !> point that arrives first, t0 = min_l (|x - s_l|/v_l + t0_l), and its derivatives.
     !
-    !> The minimum used to re-interpolate every source point's velocity at
-    !> every grid point and fill three ns-long arrays per grid point:
-    !> nx*nz*ns interpolations, with the source points taken one after
-    !> another. A reflector ensemble (forward_iso_reflection) has one for
-    !> every reflector node. Now each source point's velocity is
-    !> interpolated once, and an ensemble larger than background_direct is
-    !> binned in space: a bin whose lower bound -- distance to its box over
-    !> its fastest velocity, plus its earliest start time -- is above the
-    !> best time found so far cannot hold the minimum, and is skipped. The
-    !> pruning is exact: the same source point wins, by minloc's rule for
-    !> ties (the lowest index), and its time and derivatives are the same
-    !> expressions, so the field is identical to evaluating every point.
-    !> The loop runs over grid rows in parallel; along a row, each grid
-    !> point starts from its neighbour's winner, which is usually its own.
+    !> A source can have many points, e.g., the points of a reflector. Each block of
+    !> grid points therefore compares only the source points that can arrive first
+    !> somewhere in the block.
     !
     subroutine background_time(geom, source_inside, nx, nz, ox, oz, dx, dz, vp)
 
@@ -625,273 +612,80 @@ contains
         double precision, intent(in) :: ox, oz, dx, dz
         double precision, dimension(:, :), intent(in) :: vp
 
-        ! Up to this many source points, all are evaluated at every grid point
-        integer, parameter :: background_direct = 16
-        double precision, allocatable, dimension(:) :: sx, sz, sv, st, gx, gz
-        double precision, allocatable, dimension(:) :: bxl, bxh, bzl, bzh, bvmax, btmin
-        integer, allocatable, dimension(:) :: member, bin_of, bin_count, bin_start, order, bfirst, blast
-        integer :: ns, nb, nbin, nbx, nbz, npos, i, j, l, m, b, h, win, prev, first
-        double precision :: ex, ez, cell, best, tval, lb, lbmin, tol
+        ! Number of grid points of a block in each direction
+        integer, parameter :: nb = 4
+        double precision, allocatable, dimension(:) :: vs, ts, d
+        integer, allocatable, dimension(:) :: first
+        integer :: i, j, l, m, ib, jb
+        double precision :: dsx, dsz, r, t
 
         t0 = zeros(nx, nz) + huge_value
         pdxt0 = zeros(nx, nz)
         pdzt0 = zeros(nx, nz)
 
-        ! The source points that take part, in index order, with what the
-        ! minimum needs of each
-        ns = count(source_inside)
-        if (ns == 0) then
-            return
-        end if
-        member = pack([(l, l = 1, geom%ns)], source_inside)
-        allocate (sx(1:ns), sz(1:ns), sv(1:ns), st(1:ns))
-        !$omp parallel do private(m, l)
-        do m = 1, ns
-            l = member(m)
-            sx(m) = geom%srcr(l)%x
-            sz(m) = geom%srcr(l)%z
-            ! Interpolate to get the velocity corresponding to the source point
-            ! inside a rectange or triangle
-            sv(m) = get_point_value_inside(dble([geom%srcr(l)%x, geom%srcr(l)%z]), [nx, nz], [ox, oz], [dx, dz], vp)
-            st(m) = geom%srcr(l)%t0
-            !                ! In comparison, the nearest grid point approach is
-            !                isx = nint((geom%srcr(l)%x - ox)/dx) + 1
-            !                isz = nint((geom%srcr(l)%z - oz)/dz) + 1
-            !                vsource = vp(isx, isz)
-            !                dsx = (i - isx)*dx
-            !                dsz = (j - isz)*dz
+        ! Velocity and start time of each source point
+        vs = ones(geom%ns)
+        ts = merge(geom%srcr(:)%t0, huge_value, source_inside)
+        !$omp parallel do private(l)
+        do l = 1, geom%ns
+            if (source_inside(l)) then
+                vs(l) = get_point_value_inside(dble([geom%srcr(l)%x, geom%srcr(l)%z]), [nx, nz], [ox, oz], [dx, dz], vp)
+            end if
         end do
         !$omp end parallel do
 
-        allocate (gx(1:nx), gz(1:nz))
-        do i = 1, nx
-            gx(i) = ox + (i - 1)*dx
-        end do
-        do j = 1, nz
-            gz(j) = oz + (j - 1)*dz
-        end do
+        ! Distance from the center of a block to its corners, slightly larger because of rounding
+        r = 0.501*(nb - 1)*sqrt(dx**2 + dz**2)
 
-        if (ns <= background_direct) then
+        !$omp parallel do collapse(2) schedule(dynamic) private(i, j, l, m, ib, jb, d, first, dsx, dsz, t)
+        do jb = 1, nz, nb
+            do ib = 1, nx, nb
 
-            !$omp parallel do private(i, j, m, best, win, tval)
-            do j = 1, nz
-                do i = 1, nx
-                    best = huge_value
-                    win = 0
-                    do m = 1, ns
-                        tval = source_time(m, i, j)
-                        if (tval < best) then
-                            best = tval
-                            win = m
-                        end if
-                    end do
-                    call set_background(win, i, j)
-                end do
-            end do
-            !$omp end parallel do
-            return
+                ! The source points that can arrive first in this block, from their distances to its center
+                d = sqrt((ox + (ib - 1 + 0.5*(nb - 1))*dx - geom%srcr(:)%x)**2 &
+                    + (oz + (jb - 1 + 0.5*(nb - 1))*dz - geom%srcr(:)%z)**2)
+                first = pack([(l, l = 1, geom%ns)], (d - r)/vs + ts <= minval((d + r)/vs + ts))
 
-        end if
-
-        ! Bins: a uniform grid over the box of the source points, about
-        ! 2*sqrt(ns) cells -- per grid point, one bound per non-empty bin
-        ! plus the points of the few bins the bound does not rule out
-        ex = maxval(sx) - minval(sx)
-        ez = maxval(sz) - minval(sz)
-        npos = count([ex, ez] > 0)
-        nbx = 1
-        nbz = 1
-        if (npos > 0) then
-            cell = (product(pack([ex, ez], [ex, ez] > 0))/(2.0d0*sqrt(dble(ns))))**(1.0d0/npos)
-            if (ex > 0) nbx = max(1, min(ns, ceiling(ex/cell)))
-            if (ez > 0) nbz = max(1, min(ns, ceiling(ez/cell)))
-        end if
-        nbin = nbx*nbz
-        allocate (bin_of(1:ns))
-        do m = 1, ns
-            bin_of(m) = bin_index(sx(m), minval(sx), ex, nbx) &
-                + nbx*(bin_index(sz(m), minval(sz), ez, nbz) - 1)
-        end do
-
-        ! A counting sort by bin, stable, so each bin lists its points in
-        ! index order
-        allocate (bin_count(1:nbin), bin_start(1:nbin + 1))
-        bin_count = 0
-        do m = 1, ns
-            bin_count(bin_of(m)) = bin_count(bin_of(m)) + 1
-        end do
-        bin_start(1) = 1
-        do b = 1, nbin
-            bin_start(b + 1) = bin_start(b) + bin_count(b)
-        end do
-        allocate (order(1:ns))
-        bin_count = 0
-        do m = 1, ns
-            b = bin_of(m)
-            order(bin_start(b) + bin_count(b)) = m
-            bin_count(b) = bin_count(b) + 1
-        end do
-
-        ! The non-empty bins: their members, tight box, fastest velocity
-        ! and earliest start time
-        nb = count(bin_count > 0)
-        allocate (bfirst(1:nb), blast(1:nb), bxl(1:nb), bxh(1:nb), bzl(1:nb), bzh(1:nb), &
-            bvmax(1:nb), btmin(1:nb))
-        h = 0
-        do b = 1, nbin
-            if (bin_count(b) == 0) then
-                cycle
-            end if
-            h = h + 1
-            bfirst(h) = bin_start(b)
-            blast(h) = bin_start(b + 1) - 1
-            associate (mm => order(bin_start(b):bin_start(b + 1) - 1))
-                bxl(h) = minval(sx(mm))
-                bxh(h) = maxval(sx(mm))
-                bzl(h) = minval(sz(mm))
-                bzh(h) = maxval(sz(mm))
-                bvmax(h) = maxval(sv(mm))
-                btmin(h) = minval(st(mm))
-            end associate
-        end do
-
-        !$omp parallel do schedule(dynamic) &
-            !$omp private(i, j, m, b, h, best, win, prev, first, tval, lb, lbmin, tol)
-        do j = 1, nz
-            prev = 0
-            do i = 1, nx
-
-                best = huge_value
-                win = 0
-                if (prev > 0) then
-                    ! the neighbour's winner, which is usually this
-                    ! point's as well: a tight bound from the start
-                    best = source_time(prev, i, j)
-                    win = prev
-                else
-                    ! otherwise the bin with the lowest bound goes first
-                    lbmin = huge_value
-                    first = 1
-                    do b = 1, nb
-                        lb = bin_bound(b, i, j)
-                        if (lb < lbmin) then
-                            lbmin = lb
-                            first = b
-                        end if
-                    end do
-                    do h = bfirst(first), blast(first)
-                        m = order(h)
-                        tval = source_time(m, i, j)
-                        if (tval < best .or. (tval == best .and. m < win)) then
-                            best = tval
-                            win = m
-                        end if
-                    end do
-                end if
-
-                ! Every bin that could hold a time at or below the best so
-                ! far; the margin keeps rounding in the bound from ever
-                ! ruling out the true minimum
-                tol = 1.0d-12*abs(best)
-                do b = 1, nb
-                    if (bin_bound(b, i, j) > best + tol) then
-                        cycle
-                    end if
-                    do h = bfirst(b), blast(b)
-                        m = order(h)
-                        tval = source_time(m, i, j)
-                        if (tval < best .or. (tval == best .and. m < win)) then
-                            best = tval
-                            win = m
-                            tol = 1.0d-12*abs(best)
-                        end if
+                do j = jb, min(jb + nb - 1, nz)
+                    do i = ib, min(ib + nb - 1, nx)
+                        do m = 1, size(first)
+                            l = first(m)
+                            dsx = ox + (i - 1)*dx - geom%srcr(l)%x
+                            dsz = oz + (j - 1)*dz - geom%srcr(l)%z
+                            t = sqrt(dsx**2 + dsz**2)/vs(l)
+                            if (t + ts(l) < t0(i, j)) then
+                                t0(i, j) = t + ts(l)
+                                pdxt0(i, j) = dsx/vs(l)**2/max(t, float_tiny)
+                                pdzt0(i, j) = dsz/vs(l)**2/max(t, float_tiny)
+                            end if
+                        end do
                     end do
                 end do
-
-                call set_background(win, i, j)
-                prev = win
 
             end do
         end do
         !$omp end parallel do
-
-    contains
-
-        ! The loop indices come in as arguments: inside a parallel loop a
-        ! contained procedure would see the original i, j through host
-        ! association, not the thread's private copies
-
-        !> The time from source point m to grid point (i, j), as the
-        !> original loop computed it
-        double precision function source_time(m, i, j)
-            integer, intent(in) :: m, i, j
-            double precision :: dsx, dsz
-            dsx = gx(i) - sx(m)
-            dsz = gz(j) - sz(m)
-            source_time = sqrt(dsx**2 + dsz**2)/sv(m)
-            source_time = source_time + st(m)
-        end function source_time
-
-        !> A lower bound of the time from any source point of bin b
-        double precision function bin_bound(b, i, j)
-            integer, intent(in) :: b, i, j
-            double precision :: cx, cz
-            cx = max(bxl(b) - gx(i), 0.0d0, gx(i) - bxh(b))
-            cz = max(bzl(b) - gz(j), 0.0d0, gz(j) - bzh(b))
-            bin_bound = sqrt(cx**2 + cz**2)/bvmax(b) + btmin(b)
-        end function bin_bound
-
-        !> The winner's time and derivatives at (i, j), as the original
-        !> loop computed them
-        subroutine set_background(m, i, j)
-            integer, intent(in) :: m, i, j
-            double precision :: dsx, dsz, t1
-            if (m == 0) then
-                return
-            end if
-            dsx = gx(i) - sx(m)
-            dsz = gz(j) - sz(m)
-            t1 = sqrt(dsx**2 + dsz**2)/sv(m)
-            if (t1 == 0) then
-                pdxt0(i, j) = 0
-                pdzt0(i, j) = 0
-            else
-                pdxt0(i, j) = dsx/sv(m)**2/t1
-                pdzt0(i, j) = dsz/sv(m)**2/t1
-            end if
-            t0(i, j) = t1 + st(m)
-        end subroutine set_background
 
     end subroutine background_time
-
-    !
-    !> Which of n bins a coordinate falls in, over [low, low + extent]
-    !
-    pure integer function bin_index(x, low, extent, n)
-        double precision, intent(in) :: x, low, extent
-        integer, intent(in) :: n
-        if (extent > 0 .and. n > 1) then
-            bin_index = min(n, int((x - low)/extent*n) + 1)
-        else
-            bin_index = 1
-        end if
-    end function bin_index
 
     !
     !> A point's grid cell as one integer: the floor and ceiling indices of
     !> each coordinate, exactly what within_the_same_grid compares
     !
     function cell_key(p, n, o, d) result(key)
+
         double precision, dimension(:), intent(in) :: p, o, d
         integer, dimension(:), intent(in) :: n
         integer(kind=8) :: key
         integer(kind=8) :: c1, c2
         double precision :: p1, p2
+
         p1 = p(1) - o(1)
         p2 = p(2) - o(2)
         c1 = 2*int(floor(p1/d(1)), 8) + (ceiling(p1/d(1)) - floor(p1/d(1))) + 4
         c2 = 2*int(floor(p2/d(2)), 8) + (ceiling(p2/d(2)) - floor(p2/d(2))) + 4
         key = c1 + (2*int(n(1), 8) + 8)*c2
+
     end function cell_key
 
     !
@@ -900,10 +694,12 @@ contains
     !> w; for n = 1, both are the single grid point
     !
     pure subroutine linear_weights(p, n, ii, w)
+
         double precision, intent(in) :: p
         integer, intent(in) :: n
         integer, dimension(1:2), intent(out) :: ii
         double precision, dimension(1:2), intent(out) :: w
+
         if (n == 1) then
             ii = 1
             w = [1.0d0, 0.0d0]
@@ -913,6 +709,7 @@ contains
             w(2) = min(max(p - (ii(1) - 1), 0.0d0), 1.0d0)
             w(1) = 1 - w(2)
         end if
+
     end subroutine linear_weights
 
     !
@@ -930,8 +727,8 @@ contains
 
         double precision, allocatable, dimension(:, :) :: tt_prev, vp
         double precision :: dx, dz, ox, oz
-        integer :: nx, nz, niter, i, l, isx, isz, irx, irz, itx, itz
-        double precision :: ttdiff, vsource, dsx, dsz, tstart
+        integer :: nx, nz, niter, i, j, k, l, isx, isz, irx, irz, itx, itz, inx, inz
+        double precision :: ttdiff, vsource, vmin, dsx, dsz, tstart
         integer :: sw
         integer(kind=8) :: key
         integer(kind=8), allocatable, dimension(:) :: cellkey
@@ -976,16 +773,31 @@ contains
         tt = zeros(nx, nz) + huge_value
         ! Increase the width of the multiplicative field around the source
         ! in the initialization seems to significantly improve the resulting accuracy,
-        ! especially when the source point is not on an integer grid point
+        ! especially when the source point is not on an integer grid point.
+        ! The sweeps only lower tau, so a grid point must not start too early: it starts
+        ! with the lowest velocity between the source and the point, and not across air
         sw = 3
-        !$omp parallel do private(i, isx, isz, itx, itz)
+        !$omp parallel do private(i, j, k, isx, isz, itx, itz, inx, inz, vmin, dsx, dsz, tstart)
         do i = 1, geom%ns
             if (source_inside(i)) then
                 isx = max(floor((geom%srcr(i)%x - ox)/dx) + 1 - sw, 1)
                 isz = max(floor((geom%srcr(i)%z - oz)/dz) + 1 - sw, 1)
                 itx = min(ceiling((geom%srcr(i)%x - ox)/dx) + 1 + sw, nx)
                 itz = min(ceiling((geom%srcr(i)%z - oz)/dz) + 1 + sw, nz)
-                tt(isx:itx, isz:itz) = 1.0
+                inx = nint((geom%srcr(i)%x - ox)/dx) + 1
+                inz = nint((geom%srcr(i)%z - oz)/dz) + 1
+                do k = isz, itz
+                    do j = isx, itx
+                        vmin = minval(vp(min(j, inx):max(j, inx), min(k, inz):max(k, inz)))
+                        if (vmin > 0) then
+                            dsx = ox + (j - 1)*dx - geom%srcr(i)%x
+                            dsz = oz + (k - 1)*dz - geom%srcr(i)%z
+                            tstart = geom%srcr(i)%t0 + sqrt(dsx**2 + dsz**2)/vmin
+                            !$omp atomic
+                            tt(j, k) = min(tt(j, k), max(tstart, float_tiny)/max(t0(j, k), float_tiny))
+                        end if
+                    end do
+                end do
             end if
         end do
         !$omp end parallel do
@@ -1067,10 +879,8 @@ contains
         ! Get the traveltime values at the receivers, if necessary
         trec = zeros(geom%nr, 1)
         ! A receiver in the same grid cell as a source point takes the
-        ! analytic time from it -- from the last such source point, as the
-        ! pairwise test within_the_same_grid always did. That test ran for
-        ! every receiver against every source point; each source point's
-        ! cell is now one integer (cell_key), computed once.
+        ! analytic time from it, unless another source point arrives first.
+        ! Each source point's cell is one integer (cell_key), computed once.
         allocate (cellkey(1:geom%ns))
         cellkey = -1
         !$omp parallel do private(l)
@@ -1094,8 +904,7 @@ contains
                         vsource = get_point_value_inside(dble([geom%srcr(l)%x, geom%srcr(l)%z]), [nx, nz], [ox, oz], [dx, dz], vp)
                         dsx = geom%recr(i)%x - geom%srcr(l)%x
                         dsz = geom%recr(i)%z - geom%srcr(l)%z
-                        trec(i, 1) = sqrt(dsx**2 + dsz**2)/vsource + geom%srcr(l)%t0
-                        exit
+                        trec(i, 1) = min(dble(trec(i, 1)), sqrt(dsx**2 + dsz**2)/vsource + geom%srcr(l)%t0)
                     end if
                 end do
 

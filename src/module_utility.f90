@@ -1,5 +1,5 @@
 !
-! © 2024-2026. Triad National Security, LLC. All rights reserved.
+! © 2024-2027. Triad National Security, LLC. All rights reserved.
 !
 ! This program was produced under U.S. Government contract 89233218CNA000001
 ! for Los Alamos National Laboratory (LANL), which is operated by
@@ -547,15 +547,17 @@ contains
     !
     !> Compute residual traveltime using absolute difference: $$\Delta T_i = T_{\text{syn}, i} - T_{\text{obs}, i}$$
     !> or double difference:
-    !> $$\Delta T_i = \sum_{k = 1}^{N_r} (T_{\text{syn}, i} - T_{\text{syn}, k}) - (T_{\text{obs}, i} - T_{\text{obs}, k})$$
+    !> $$\Delta T_i = \sum_{k = 1}^{N_r} w_k [(T_{\text{syn}, i} - T_{\text{syn}, k}) - (T_{\text{obs}, i} - T_{\text{obs}, k})]$$
     !
-    subroutine traveltime_residual(tsyn, tobs, tresidual, tmisfit)
+    subroutine traveltime_residual(tsyn, tobs, weight, tresidual, tmisfit)
 
         !> Synthetic traveltime, where each column represents a set of traveltime.
         !> For instance, fisrt-arrival, reflector 1, reflector 2, ...
         real, dimension(:, :), intent(in) :: tsyn
         !> Observed traveltime
         real, dimension(:, :), intent(inout) :: tobs
+        !> Weight of each datum
+        real, dimension(:, :), intent(in) :: weight
         !> Residual traveltime computed using either absolute difference or double difference
         real, allocatable, dimension(:, :), intent(inout) :: tresidual
         !> Misfit
@@ -600,8 +602,8 @@ contains
                             do k = 1, nr
                                 if (tobs(j, i) >= 0 .and. tobs(k, i) >= 0) then
                                     d = (tsyn(j, i) - tsyn(k, i)) - (tobs(j, i) - tobs(k, i))
-                                    tresidual(j, i) = tresidual(j, i) + d
-                                    tmisfit(j, i) = tmisfit(j, i) + d**2
+                                    tresidual(j, i) = tresidual(j, i) + weight(k, i)*d
+                                    tmisfit(j, i) = tmisfit(j, i) + weight(k, i)*d**2
                                 end if
                             end do
                         end do
@@ -642,6 +644,21 @@ contains
         integer :: i, j
         real :: d, omin, omax
 
+        ! Weights of the receivers
+        weight = spread(gmtr(ishot)%recr(:)%weight, 2, nrefl + 1)
+
+        ! For the reflection data of trtt, zero the weights outside the offset
+        ! range in use (reflection_offset_range), which depends on whether the
+        ! reflectors are being imaged or refined
+        if (which_program == 'trtt') then
+            call reflection_offset_range(omin, omax)
+            do i = 1, gmtr(ishot)%nr
+                if (gmtr(ishot)%recr(i)%aoff < omin .or. gmtr(ishot)%recr(i)%aoff > omax) then
+                    weight(i, 2:) = 0
+                end if
+            end do
+        end if
+
         if (yn_dd_no_st0) then
 
             call assert(present(tsyn_all) .and. present(tobs_all), ' <compute_shot_misfit> Error: tloc-dd requires all data ')
@@ -673,8 +690,8 @@ contains
                         ! summation only applies to traces that have data
                         if (tobs_all(j, ishot) >= 0 .and. tobs_all(j, i) >= 0) then
                             d = (tsyn_all(j, ishot) - tsyn_all(j, i)) - (tobs_all(j, ishot) - tobs_all(j, i))
-                            ttp_residual(j, 1) = ttp_residual(j, 1) + d
-                            ttp_misfit(j, 1) = ttp_misfit(j, 1) + d**2
+                            ttp_residual(j, 1) = ttp_residual(j, 1) + gmtr(i)%recr(j)%weight*d
+                            ttp_misfit(j, 1) = ttp_misfit(j, 1) + gmtr(i)%recr(j)%weight*d**2
                         end if
                     end do
                 end if
@@ -687,18 +704,16 @@ contains
             ttp_obs = load(tidy(dir_field)//'/shot_'//num2str(gmtr(ishot)%id)//'_traveltime_'//tidy(label)//'.bin', gmtr(ishot)%nr, nrefl + 1)
 
             ! Compute traveltime misfit
-            call traveltime_residual(ttp_syn, ttp_obs, ttp_residual, ttp_misfit)
+            call traveltime_residual(ttp_syn, ttp_obs, weight, ttp_residual, ttp_misfit)
 
         end if
 
         ! Multiply weights to traces
-        weight = ones_like(ttp_residual)
-
         !$omp parallel do private(i, j)
         do i = 1, gmtr(ishot)%nr
             do j = 1, size(ttp_residual, 2)
 
-                weight(i, j) = gmtr(ishot)%recr(i)%weight*misfit_weight(j)
+                weight(i, j) = weight(i, j)*misfit_weight(j)
 
                 if (abs(ttp_residual(i, j)) > misfit_threshold) then
                     weight(i, j) = 0
@@ -707,18 +722,6 @@ contains
             end do
         end do
         !$omp end parallel do
-
-        ! For the reflection data of trtt, zero the weights outside the offset
-        ! range in use (reflection_offset_range), which depends on whether the
-        ! reflectors are being imaged or refined
-        if (which_program == 'trtt') then
-            call reflection_offset_range(omin, omax)
-            do i = 1, gmtr(ishot)%nr
-                if (gmtr(ishot)%recr(i)%aoff < omin .or. gmtr(ishot)%recr(i)%aoff > omax) then
-                    weight(i, 2:) = 0
-                end if
-            end do
-        end if
 
         if (present(weight_used)) then
             weight_used = weight

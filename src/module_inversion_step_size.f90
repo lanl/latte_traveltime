@@ -1,5 +1,5 @@
 !
-! © 2024-2026. Triad National Security, LLC. All rights reserved.
+! © 2024-2027. Triad National Security, LLC. All rights reserved.
 !
 ! This program was produced under U.S. Government contract 89233218CNA000001
 ! for Los Alamos National Laboratory (LANL), which is operated by
@@ -299,6 +299,17 @@ contains
         real, allocatable, dimension(:, :) :: weight
         real, allocatable, dimension(:, :) :: r1, r2, m1, m2
         real, allocatable, dimension(:, :) :: tobs_all, tsyn_all, tsyn_all_prev
+        real :: w
+
+        ! Weights of the receivers, as in compute_shot_misfit
+        nr = gmtr(srcindex)%nr
+        weight = spread(gmtr(srcindex)%recr(:)%weight, 2, nrefl + 1)
+        do i = 1, nr
+            ! For reflection data
+            if (gmtr(srcindex)%recr(i)%aoff < offset_min_refl .or. gmtr(srcindex)%recr(i)%aoff > offset_max_refl) then
+                weight(i, 2:) = 0
+            end if
+        end do
 
         if (yn_dd_no_st0) then
 
@@ -319,16 +330,16 @@ contains
             tsyn_all = load(file_synthetic, nr_virtual, ns)
 
             ! For now only considers transmission data (no reflection)
-            nr = gmtr(srcindex)%nr
             r1 = zeros(nr, 1)
             r2 = zeros(nr, 1)
-            !$omp parallel do private(i, j)
+            !$omp parallel do private(i, j, w)
             do j = 1, nr
                 if (maxval(tsyn_all(j, :)) > 0 .and. maxval(tsyn_all_prev(j, :)) > 0 .and. maxval(tobs_all(j, :)) > 0) then
                     do i = 1, ns
                         if (tobs_all(j, srcindex) >= 0 .and. tobs_all(j, i) >= 0) then
-                            r1(j, 1) = r1(j, 1) + (tsyn_all_prev(j, srcindex) - tsyn_all_prev(j, i)) - (tsyn_all(j, srcindex) - tsyn_all(j, i))
-                            r2(j, 1) = r2(j, 1) + (tsyn_all_prev(j, srcindex) - tsyn_all_prev(j, i)) - (tobs_all(j, srcindex) - tobs_all(j, i))
+                            w = gmtr(i)%recr(j)%weight
+                            r1(j, 1) = r1(j, 1) + w*(tsyn_all_prev(j, srcindex) - tsyn_all_prev(j, i)) - w*(tsyn_all(j, srcindex) - tsyn_all(j, i))
+                            r2(j, 1) = r2(j, 1) + w*(tsyn_all_prev(j, srcindex) - tsyn_all_prev(j, i)) - w*(tobs_all(j, srcindex) - tobs_all(j, i))
                         end if
                     end do
                 end if
@@ -350,7 +361,6 @@ contains
             file_synthetic = dir_iter_synthetic(iter)//tidy(filename)
 
             ! Read data
-            nr = gmtr(srcindex)%nr
             seis_obs = load(file_recorded, nr, nrefl + 1)
             seis_syn = load(file_synthetic, nr, nrefl + 1)
             seis_syn_prev = load(file_synthetic_prev, nr, nrefl + 1)
@@ -364,25 +374,18 @@ contains
 
             ! For step size computation, the order of syn/obs and syn_prev is irrelevant;
             ! but the second argument must be processed as above based on obs
-            call traveltime_residual(seis_syn, seis_syn_prev, r1, m1)
-            call traveltime_residual(seis_obs, seis_syn_prev, r2, m2)
+            call traveltime_residual(seis_syn, seis_syn_prev, weight, r1, m1)
+            call traveltime_residual(seis_obs, seis_syn_prev, weight, r2, m2)
 
         end if
 
-        weight = zeros(nr, nrefl + 1)
         !$omp parallel do private(i, j)
         do i = 1, nr
             do j = 1, nrefl + 1
 
-                weight(i, j) = gmtr(srcindex)%recr(i)%weight*misfit_weight(j)
+                weight(i, j) = weight(i, j)*misfit_weight(j)
 
                 if (abs(r1(i, j)) > misfit_threshold .or. abs(r2(i, j)) > misfit_threshold) then
-                    weight(i, j) = 0
-                end if
-
-                ! For reflection data
-                if (j > 1 .and. (gmtr(srcindex)%recr(i)%aoff < offset_min_refl &
-                        .or. gmtr(srcindex)%recr(i)%aoff > offset_max_refl)) then
                     weight(i, j) = 0
                 end if
 

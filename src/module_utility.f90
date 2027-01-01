@@ -39,6 +39,7 @@ module utility
     public :: point_in_domain
     public :: within_the_same_grid
     public :: get_point_value_inside
+    public :: traveltime_derivative
 
 contains
 
@@ -737,6 +738,33 @@ contains
         ttp_residual = ttp_residual*weight
 
     end subroutine compute_shot_misfit
+
+    !
+    !> Derivative of the traveltimes t along a grid line at point i. A neighbor
+    !> outside the model or in air (zero traveltime) is not used
+    !
+    function traveltime_derivative(t, i, d) result(dt)
+
+        real, dimension(:), intent(in) :: t
+        integer, intent(in) :: i
+        real, intent(in) :: d
+        real :: dt
+
+        integer :: i1, i2
+
+        i1 = max(i - 1, 1)
+        i2 = min(i + 1, size(t))
+
+        if (t(i1) == 0) then
+            i1 = i
+        end if 
+        if (t(i2) == 0) then
+            i2 = i
+        end if 
+
+        dt = (t(i2) - t(i1))/(max(i2 - i1, 1)*d)
+
+    end function traveltime_derivative
 
 
 #ifdef dim2

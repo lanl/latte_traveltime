@@ -236,7 +236,7 @@ contains
                                 if (gmtr(ishot)%recr(j)%weight == 0) cycle
                                 irx = nint((sx(j, 1) - shot_xbeg)/dx) + 1
                                 irz = nint((sz(j, 1) - shot_zbeg)/dz) + 1
-                                dxt = (ttp(irz, clip(irx + 1, 1, shot_nx)) - ttp(irz, clip(irx - 1, 1, shot_nx)))/(2*dx)
+                                dxt = traveltime_derivative(ttp(irz, :), irx, dx)
                                 model_grad(i)%array(j, 1) = model_grad(i)%array(j, 1) + ttp_residual(j, 1)*dxt
                             end do
                             !$omp end parallel do
@@ -249,7 +249,7 @@ contains
                                 if (gmtr(ishot)%recr(j)%weight == 0) cycle
                                 irx = nint((sx(j, 1) - shot_xbeg)/dx) + 1
                                 irz = nint((sz(j, 1) - shot_zbeg)/dz) + 1
-                                dzt = (ttp(clip(irz + 1, 1, shot_nz), irx) - ttp(clip(irz - 1, 1, shot_nz), irx))/(2*dz)
+                                dzt = traveltime_derivative(ttp(:, irx), irz, dz)
                                 model_grad(i)%array(j, 1) = model_grad(i)%array(j, 1) + ttp_residual(j, 1)*dzt
                             end do
                             !$omp end parallel do
@@ -348,9 +348,9 @@ contains
                                 if (gmtr(ishot)%recr(j)%weight == 0) cycle
                                 irx = nint((sx(j, 1) - shot_xbeg)/dx) + 1
                                 irz = nint((sz(j, 1) - shot_zbeg)/dz) + 1
-                                dxt = (ttp(irz, clip(irx + 1, 1, shot_nx)) - ttp(irz, clip(irx - 1, 1, shot_nx)))/(2*dx)
+                                dxt = traveltime_derivative(ttp(irz, :), irx, dx)
                                 model_grad(i)%array(j, 1) = model_grad(i)%array(j, 1) + ttp_residual(j, 1)*dxt
-                                dxt = (tts(irz, clip(irx + 1, 1, shot_nx)) - tts(irz, clip(irx - 1, 1, shot_nx)))/(2*dx)
+                                dxt = traveltime_derivative(tts(irz, :), irx, dx)
                                 model_grad(i)%array(j, 1) = model_grad(i)%array(j, 1) + tts_residual(j, 1)*dxt
                             end do
                             !$omp end parallel do
@@ -363,9 +363,9 @@ contains
                                 if (gmtr(ishot)%recr(j)%weight == 0) cycle
                                 irx = nint((sx(j, 1) - shot_xbeg)/dx) + 1
                                 irz = nint((sz(j, 1) - shot_zbeg)/dz) + 1
-                                dzt = (ttp(clip(irz + 1, 1, shot_nz), irx) - ttp(clip(irz - 1, 1, shot_nz), irx))/(2*dz)
+                                dzt = traveltime_derivative(ttp(:, irx), irz, dz)
                                 model_grad(i)%array(j, 1) = model_grad(i)%array(j, 1) + ttp_residual(j, 1)*dzt
-                                dzt = (tts(clip(irz + 1, 1, shot_nz), irx) - tts(clip(irz - 1, 1, shot_nz), irx))/(2*dz)
+                                dzt = traveltime_derivative(tts(:, irx), irz, dz)
                                 model_grad(i)%array(j, 1) = model_grad(i)%array(j, 1) + tts_residual(j, 1)*dzt
                             end do
                             !$omp end parallel do
@@ -704,7 +704,7 @@ contains
                                 if (gmtr(ishot)%recr(j)%weight == 0) cycle
                                 irx = nint((sx(j, 1) - shot_xbeg)/dx) + 1
                                 irz = nint((sz(j, 1) - shot_zbeg)/dz) + 1
-                                dxt = (ttp(irz, clip(irx + 1, 1, shot_nx)) - ttp(irz, clip(irx - 1, 1, shot_nx)))/(2*dx)
+                                dxt = traveltime_derivative(ttp(irz, :), irx, dx)
                                 model_grad(i)%array(j, 1) = model_grad(i)%array(j, 1) + ttp_residual(j, 1)*dxt
                             end do
                             !$omp end parallel do
@@ -717,7 +717,7 @@ contains
                                 if (gmtr(ishot)%recr(j)%weight == 0) cycle
                                 irx = nint((sx(j, 1) - shot_xbeg)/dx) + 1
                                 irz = nint((sz(j, 1) - shot_zbeg)/dz) + 1
-                                dzt = (ttp(clip(irz + 1, 1, shot_nz), irx) - ttp(clip(irz - 1, 1, shot_nz), irx))/(2*dz)
+                                dzt = traveltime_derivative(ttp(:, irx), irz, dz)
                                 model_grad(i)%array(j, 1) = model_grad(i)%array(j, 1) + ttp_residual(j, 1)*dzt
                             end do
                             !$omp end parallel do
@@ -819,9 +819,9 @@ contains
                                 if (gmtr(ishot)%recr(j)%weight == 0) cycle
                                 irx = nint((sx(j, 1) - shot_xbeg)/dx) + 1
                                 irz = nint((sz(j, 1) - shot_zbeg)/dz) + 1
-                                dxt = (ttp(irz, clip(irx + 1, 1, shot_nx)) - ttp(irz, clip(irx - 1, 1, shot_nx)))/(2*dx)
+                                dxt = traveltime_derivative(ttp(irz, :), irx, dx)
                                 model_grad(i)%array(j, 1) = model_grad(i)%array(j, 1) + ttp_residual(j, 1)*dxt
-                                dxt = (tts(irz, clip(irx + 1, 1, shot_nx)) - tts(irz, clip(irx - 1, 1, shot_nx)))/(2*dx)
+                                dxt = traveltime_derivative(tts(irz, :), irx, dx)
                                 model_grad(i)%array(j, 1) = model_grad(i)%array(j, 1) + tts_residual(j, 1)*dxt
                             end do
                             !$omp end parallel do
@@ -834,9 +834,9 @@ contains
                                 if (gmtr(ishot)%recr(j)%weight == 0) cycle
                                 irx = nint((sx(j, 1) - shot_xbeg)/dx) + 1
                                 irz = nint((sz(j, 1) - shot_zbeg)/dz) + 1
-                                dzt = (ttp(clip(irz + 1, 1, shot_nz), irx) - ttp(clip(irz - 1, 1, shot_nz), irx))/(2*dz)
+                                dzt = traveltime_derivative(ttp(:, irx), irz, dz)
                                 model_grad(i)%array(j, 1) = model_grad(i)%array(j, 1) + ttp_residual(j, 1)*dzt
-                                dzt = (tts(clip(irz + 1, 1, shot_nz), irx) - tts(clip(irz - 1, 1, shot_nz), irx))/(2*dz)
+                                dzt = traveltime_derivative(tts(:, irx), irz, dz)
                                 model_grad(i)%array(j, 1) = model_grad(i)%array(j, 1) + tts_residual(j, 1)*dzt
                             end do
                             !$omp end parallel do

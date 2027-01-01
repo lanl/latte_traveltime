@@ -92,7 +92,7 @@ To run [example](example):
 ```
 cd example
 ```
-and the subfolders contain the scripts of the examples, including those of the paper. The [test](test) directory holds tests of the 3D fast sweeps, of the CUDA executables against the CPU ones, and of the two treatments of the traveltime residuals at receivers between grid points. 
+and the subfolders contain the scripts of the examples, including those of the paper. The [test](test) directory holds tests that verify `LATTE`: 2D traveltimes against wavefields, sources and receivers on and near a topographic surface, the 3D fast sweeps, the CUDA executables against the CPU ones, and the two treatments of the traveltime residuals at receivers between grid points. 
 
 # License
 &copy; 2024-2026. Triad National Security, LLC. All rights reserved. 

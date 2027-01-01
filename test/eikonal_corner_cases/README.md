@@ -1,6 +1,6 @@
 # 2D eikonal: strong contrasts, air and later source points close to the source
 
-This example computes first-arrival traveltimes with `x_eikonal2` for four sources. Close to these sources, the velocity changes strongly, there is air, or a wave from another source point arrives first. The example compares the traveltimes with acoustic wavefields.
+This test computes first-arrival traveltimes with `x_eikonal2` for four sources. Close to these sources, the velocity changes strongly, there is air, or a wave from another source point arrives first. The test compares the traveltimes with acoustic wavefields.
 
 ## Models and sources
 
@@ -14,7 +14,7 @@ All grids have a spacing of 10 m, and z is the depth.
 
 **Source below a slower layer.** The grid has 61 × 31 points. The velocity is 2000 m/s for z < 205 m and 4000 m/s below. The source lies at x = 300 m, z = 210 m, 5 m below the interface. The receivers lie at the surface.
 
-## Running the example
+## Running the test
 
 `python corner_cases.py` builds the models and the geometry, computes the traveltimes with LATTE and the wavefields with [OWL](https://github.com/lanl/owl), and plots `validation.png`. It needs the LATTE executables in `../../bin`, `mpirun` and the OWL executable `owl_modeling2_cuda` or `owl_modeling2` on the `PATH`, and `numpy` and `matplotlib`.
 

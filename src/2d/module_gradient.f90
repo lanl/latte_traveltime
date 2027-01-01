@@ -1,5 +1,5 @@
 !
-! © 2024-2026. Triad National Security, LLC. All rights reserved.
+! © 2024-2027. Triad National Security, LLC. All rights reserved.
 !
 ! This program was produced under U.S. Government contract 89233218CNA000001
 ! for Los Alamos National Laboratory (LANL), which is operated by
@@ -424,7 +424,7 @@ contains
         real, allocatable, dimension(:, :) :: w_mask
         real, allocatable, dimension(:) :: st, tp
         real, allocatable, dimension(:) :: wavenums, wamps, fkdips, fkdipamps
-        real :: conemutex, conemutez, conemutepower, conemutetaper
+        real :: conemutex, conemutez, conemutepower, conemutetaper, halfwidth
         real :: srcx, srcz, depth
         character(len=32), allocatable, dimension(:) :: process_shot_grad_w
         integer, dimension(1:4) :: ntaper
@@ -556,9 +556,9 @@ contains
                                 ! Depth is deeper than the source
                                 tp = 0.0
                                 ! lower and upper spatial range
-                                px = conemutex*(min(depth - srcz, conemutez)/conemutez)**(1.0/conemutepower)
-                                lb = nint((srcx - px)/dx + 1)
-                                ub = nint((srcx + px)/dx + 1)
+                                halfwidth = conemutex*(min(depth - srcz, conemutez)/conemutez)**(1.0/conemutepower)
+                                lb = nint((srcx - halfwidth)/dx + 1)
+                                ub = nint((srcx + halfwidth)/dx + 1)
                                 ! the taper length
                                 px = nint(conemutetaper/dx)
                                 ! create the taper

@@ -1,5 +1,5 @@
 !
-! © 2024-2026. Triad National Security, LLC. All rights reserved.
+! © 2024-2027. Triad National Security, LLC. All rights reserved.
 !
 ! This program was produced under U.S. Government contract 89233218CNA000001
 ! for Los Alamos National Laboratory (LANL), which is operated by
@@ -844,7 +844,7 @@ contains
 
         type(source_receiver_geometry), intent(inout) :: geom
 
-        ! range selection
+        ! Range selection, with one more grid point on each side; gradient computation needs this
         if (yn_adpx) then
             shot_xbeg = max(xmin, min( &
                 minval(geom%recr(:)%x, mask=geom%recr(:)%weight /= 0), &
@@ -852,8 +852,8 @@ contains
             shot_xend = min(xmax, max( &
                 maxval(geom%recr(:)%x, mask=geom%recr(:)%weight /= 0), &
                 maxval(geom%srcr(:)%x)) + adpextrax)
-            shot_xbeg = floor((shot_xbeg - ox)/dx)*dx + ox
-            shot_xend = ceiling((shot_xend - ox)/dx)*dx + ox
+            shot_xbeg = max(ox, (floor((shot_xbeg - ox)/dx) - 1)*dx + ox)
+            shot_xend = min(ox + (nx - 1)*dx, (ceiling((shot_xend - ox)/dx) + 1)*dx + ox)
         else
             shot_xbeg = ox
             shot_xend = ox + (nx - 1)*dx
@@ -870,8 +870,8 @@ contains
             shot_yend = min(ymax, max( &
                 maxval(geom%recr(:)%y, mask=geom%recr(:)%weight /= 0), &
                 maxval(geom%srcr(:)%y)) + adpextray)
-            shot_ybeg = floor((shot_ybeg - oy)/dy)*dy + oy
-            shot_yend = ceiling((shot_yend - oy)/dy)*dy + oy
+            shot_ybeg = max(oy, (floor((shot_ybeg - oy)/dy) - 1)*dy + oy)
+            shot_yend = min(oy + (ny - 1)*dy, (ceiling((shot_yend - oy)/dy) + 1)*dy + oy)
         else
             shot_ybeg = oy
             shot_yend = oy + (ny - 1)*dy
@@ -888,8 +888,8 @@ contains
             shot_zend = min(zmax, max( &
                 maxval(geom%recr(:)%z, mask=geom%recr(:)%weight /= 0), &
                 maxval(geom%srcr(:)%z)) + adpextraz)
-            shot_zbeg = floor((shot_zbeg - oz)/dz)*dz + oz
-            shot_zend = ceiling((shot_zend - oz)/dz)*dz + oz
+            shot_zbeg = max(oz, (floor((shot_zbeg - oz)/dz) - 1)*dz + oz)
+            shot_zend = min(oz + (nz - 1)*dz, (ceiling((shot_zend - oz)/dz) + 1)*dz + oz)
         else
             shot_zbeg = oz
             shot_zend = oz + (nz - 1)*dz
@@ -942,6 +942,9 @@ contains
 
     end subroutine set_adaptive_model_range
 
+    !
+    !> Check if a point source and a point receiver coincide
+    !
     function source_receiver_coincide(s, r, threshold) result(y)
 
         type(source) :: s

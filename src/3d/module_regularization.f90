@@ -1,5 +1,5 @@
 !
-! © 2024-2026. Triad National Security, LLC. All rights reserved.
+! © 2024-2027. Triad National Security, LLC. All rights reserved.
 !
 ! This program was produced under U.S. Government contract 89233218CNA000001
 ! for Los Alamos National Laboratory (LANL), which is operated by
@@ -162,11 +162,20 @@ contains
         real :: sim_smoothx, sim_smoothy, sim_smoothz
         real, allocatable, dimension(:, :, :) :: vp, vs, r
         real :: rmin, rmax
+        logical :: inverse
 
         n1 = size(m, 1)
         n2 = size(m, 2)
         n3 = size(m, 3)
         mt = m
+
+        ! Only the velocities pass smooth_inverse. Read it in its own if block:
+        ! Fortran may evaluate both sides of present(x) .and. x, and reading an
+        ! absent argument stops the program
+        inverse = .false.
+        if (present(smooth_inverse)) then
+            inverse = smooth_inverse
+        end if
 
         call readpar_int(file_parameter, 'rankx', rank3, floor(nrank**0.33333333d0))
         call readpar_int(file_parameter, 'ranky', rank2, floor(nrank**0.33333333d0))
@@ -197,9 +206,9 @@ contains
                     if (reg_smoothz < 0) then
                         call readpar_xfloat(file_parameter, 'reg_smoothz_'//tidy(name), reg_smoothz, 1.0*dz, iter*1.0)
                     end if
-                    if (present(smooth_inverse) .and. smooth_inverse .and. all(mt /= 0)) then
+                    if (inverse .and. all(mt /= 0)) then
                         mt = 1.0/gauss_filt(1.0/mt, [reg_smoothz/dz, reg_smoothy/dy, reg_smoothx/dx])
-                    else if (present(smooth_inverse) .and. smooth_inverse) then
+                    else if (inverse) then
                         ! Points with zero velocity lie outside the medium, where the
                         ! slowness would be infinite. Smooth the slowness of the medium
                         ! alone, i.e., with zero slowness and zero weight outside, and

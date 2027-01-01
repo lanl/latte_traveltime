@@ -1,5 +1,5 @@
 !
-! © 2024. Triad National Security, LLC. All rights reserved.
+! © 2024-2027. Triad National Security, LLC. All rights reserved.
 !
 ! This program was produced under U.S. Government contract 89233218CNA000001
 ! for Los Alamos National Laboratory (LANL), which is operated by
@@ -107,16 +107,14 @@ contains
         do ishot = shot_in_rank(rankid, 1), shot_in_rank(rankid, 2)
 
             ! Updated virtual receiver (real source) information
+            ! If sx/sz/st0 is not in the model_update list, then
+            ! the following will not change the predefined values, 
+            ! either they are defined by file_geometry or by 
+            ! model_aux
             do i = 1, gmtr(ishot)%nr
-                if (any(model_name == 'sx')) then
-                    gmtr(ishot)%recr(i)%x = sx(i, 1)
-                end if
-                if (any(model_name == 'sz')) then
-                    gmtr(ishot)%recr(i)%z = sz(i, 1)
-                end if
-                if (any(model_name == 'st0')) then
-                    gmtr(ishot)%recr(i)%t0 = st0(i, 1)
-                end if
+                gmtr(ishot)%recr(i)%x = sx(i, 1)
+                gmtr(ishot)%recr(i)%z = sz(i, 1)
+                gmtr(ishot)%recr(i)%t0 = st0(i, 1)
             end do
 
             ! Set adaptive range
@@ -235,6 +233,7 @@ contains
 
                             !$omp parallel do private(j, irx, irz, dxt, dzt)
                             do j = 1, gmtr(ishot)%nr
+                                if (gmtr(ishot)%recr(j)%weight == 0) cycle
                                 irx = nint((sx(j, 1) - shot_xbeg)/dx) + 1
                                 irz = nint((sz(j, 1) - shot_zbeg)/dz) + 1
                                 dxt = (ttp(irz, clip(irx + 1, 1, shot_nx)) - ttp(irz, clip(irx - 1, 1, shot_nx)))/(2*dx)
@@ -247,6 +246,7 @@ contains
 
                             !$omp parallel do private(j, irx, irz, dxt, dzt)
                             do j = 1, gmtr(ishot)%nr
+                                if (gmtr(ishot)%recr(j)%weight == 0) cycle
                                 irx = nint((sx(j, 1) - shot_xbeg)/dx) + 1
                                 irz = nint((sz(j, 1) - shot_zbeg)/dz) + 1
                                 dzt = (ttp(clip(irz + 1, 1, shot_nz), irx) - ttp(clip(irz - 1, 1, shot_nz), irx))/(2*dz)
@@ -345,6 +345,7 @@ contains
 
                             !$omp parallel do private(j, irx, irz, dxt, dzt)
                             do j = 1, gmtr(ishot)%nr
+                                if (gmtr(ishot)%recr(j)%weight == 0) cycle
                                 irx = nint((sx(j, 1) - shot_xbeg)/dx) + 1
                                 irz = nint((sz(j, 1) - shot_zbeg)/dz) + 1
                                 dxt = (ttp(irz, clip(irx + 1, 1, shot_nx)) - ttp(irz, clip(irx - 1, 1, shot_nx)))/(2*dx)
@@ -359,6 +360,7 @@ contains
 
                             !$omp parallel do private(j, irx, irz, dxt, dzt)
                             do j = 1, gmtr(ishot)%nr
+                                if (gmtr(ishot)%recr(j)%weight == 0) cycle
                                 irx = nint((sx(j, 1) - shot_xbeg)/dx) + 1
                                 irz = nint((sz(j, 1) - shot_zbeg)/dz) + 1
                                 dzt = (ttp(clip(irz + 1, 1, shot_nz), irx) - ttp(clip(irz - 1, 1, shot_nz), irx))/(2*dz)
@@ -508,16 +510,14 @@ contains
         do ishot = shot_in_rank(rankid, 1), shot_in_rank(rankid, 2)
 
             ! Updated virtual receiver (real source) information
+            ! If sx/sz/st0 is not in the model_update list, then
+            ! the following will not change the predefined values,
+            ! either they are defined by file_geometry or by
+            ! model_aux
             do i = 1, gmtr(ishot)%nr
-                if (any(model_name == 'sx')) then
-                    gmtr(ishot)%recr(i)%x = sx(i, 1)
-                end if
-                if (any(model_name == 'sz')) then
-                    gmtr(ishot)%recr(i)%z = sz(i, 1)
-                end if
-                if (any(model_name == 'st0')) then
-                    gmtr(ishot)%recr(i)%t0 = st0(i, 1)
-                end if
+                gmtr(ishot)%recr(i)%x = sx(i, 1)
+                gmtr(ishot)%recr(i)%z = sz(i, 1)
+                gmtr(ishot)%recr(i)%t0 = st0(i, 1)
             end do
 
             ! Set adaptive range
@@ -659,7 +659,7 @@ contains
 
                 case ('acoustic-iso')
 
-                    ttp = load(tidy(dir_scratch)//'/shot_'//num2str(gmtr(ishot)%id)//'_traveltime_p.bin', nz, nx)
+                    ttp = load(tidy(dir_scratch)//'/shot_'//num2str(gmtr(ishot)%id)//'_traveltime_p.bin', shot_nz, shot_nx)
 
                     do i = 1, nmodel
 
@@ -701,6 +701,7 @@ contains
 
                             !$omp parallel do private(j, irx, irz, dxt, dzt)
                             do j = 1, gmtr(ishot)%nr
+                                if (gmtr(ishot)%recr(j)%weight == 0) cycle
                                 irx = nint((sx(j, 1) - shot_xbeg)/dx) + 1
                                 irz = nint((sz(j, 1) - shot_zbeg)/dz) + 1
                                 dxt = (ttp(irz, clip(irx + 1, 1, shot_nx)) - ttp(irz, clip(irx - 1, 1, shot_nx)))/(2*dx)
@@ -713,6 +714,7 @@ contains
 
                             !$omp parallel do private(j, irx, irz, dxt, dzt)
                             do j = 1, gmtr(ishot)%nr
+                                if (gmtr(ishot)%recr(j)%weight == 0) cycle
                                 irx = nint((sx(j, 1) - shot_xbeg)/dx) + 1
                                 irz = nint((sz(j, 1) - shot_zbeg)/dz) + 1
                                 dzt = (ttp(clip(irz + 1, 1, shot_nz), irx) - ttp(clip(irz - 1, 1, shot_nz), irx))/(2*dz)
@@ -738,8 +740,8 @@ contains
 
                 case ('elastic-iso')
 
-                    ttp = load(tidy(dir_scratch)//'/shot_'//num2str(gmtr(ishot)%id)//'_traveltime_p.bin', nz, nx)
-                    tts = load(tidy(dir_scratch)//'/shot_'//num2str(gmtr(ishot)%id)//'_traveltime_s.bin', nz, nx)
+                    ttp = load(tidy(dir_scratch)//'/shot_'//num2str(gmtr(ishot)%id)//'_traveltime_p.bin', shot_nz, shot_nx)
+                    tts = load(tidy(dir_scratch)//'/shot_'//num2str(gmtr(ishot)%id)//'_traveltime_s.bin', shot_nz, shot_nx)
 
                     do i = 1, nmodel
 
@@ -814,6 +816,7 @@ contains
 
                             !$omp parallel do private(j, irx, irz, dxt, dzt)
                             do j = 1, gmtr(ishot)%nr
+                                if (gmtr(ishot)%recr(j)%weight == 0) cycle
                                 irx = nint((sx(j, 1) - shot_xbeg)/dx) + 1
                                 irz = nint((sz(j, 1) - shot_zbeg)/dz) + 1
                                 dxt = (ttp(irz, clip(irx + 1, 1, shot_nx)) - ttp(irz, clip(irx - 1, 1, shot_nx)))/(2*dx)
@@ -828,6 +831,7 @@ contains
 
                             !$omp parallel do private(j, irx, irz, dxt, dzt)
                             do j = 1, gmtr(ishot)%nr
+                                if (gmtr(ishot)%recr(j)%weight == 0) cycle
                                 irx = nint((sx(j, 1) - shot_xbeg)/dx) + 1
                                 irz = nint((sz(j, 1) - shot_zbeg)/dz) + 1
                                 dzt = (ttp(clip(irz + 1, 1, shot_nz), irx) - ttp(clip(irz - 1, 1, shot_nz), irx))/(2*dz)

@@ -88,11 +88,17 @@ mpirun -np 4 bin/x_fatt3_cuda param_fatt.rb
 ```
 runs 3D FATT on the CPU and on GPUs with the same parameter file. Each MPI rank of a CUDA executable uses GPU `r mod n`, where `r` is the rank's index on its node and `n` is the number of GPUs.
 
+Before a run, check its input with [misc/check_input.py](misc/check_input.py), for example,
+```
+python misc/check_input.py fatt param_fatt.rb
+```
+The script checks the parameters, models, geometry, and picks, and reports what to correct.
+
 To run [example](example):
 ```
 cd example
 ```
-and the subfolders contain the scripts of the examples, including those of the paper. The [test](test) directory holds tests that verify `LATTE`: 2D traveltimes against wavefields, sources and receivers on and near a topographic surface, the 3D fast sweeps, the CUDA executables against the CPU ones, and the two treatments of the traveltime residuals at receivers between grid points. 
+and the subfolders contain the scripts of the examples, including those of the paper. The [test](test) directory holds tests that verify `LATTE`: 2D traveltimes against wavefields, sources and receivers on and near a topographic surface, the 3D fast sweeps, the CUDA executables against the CPU ones, the two treatments of the traveltime residuals at receivers between grid points, and examples for the input check. 
 
 # License
 &copy; 2024-2026. Triad National Security, LLC. All rights reserved. 

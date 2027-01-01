@@ -101,7 +101,7 @@ cd example
 and the subfolders contain the scripts of the examples, including those of the paper. The [test](test) directory holds tests that verify `LATTE`: 2D traveltimes against wavefields, sources and receivers on and near a topographic surface, the 3D fast sweeps, the CUDA executables against the CPU ones, the two treatments of the traveltime residuals at receivers between grid points, and examples for the input check. 
 
 # License
-&copy; 2024-2026. Triad National Security, LLC. All rights reserved. 
+&copy; 2024-2027. Triad National Security, LLC. All rights reserved. 
 
 This program is Open-Source under the BSD-3 License.
 
@@ -126,8 +126,6 @@ If you use this package in your research and find it useful, please cite it as
 
 # Examples
 Reproducible examples associated with [the LATTE paper](https://academic.oup.com/gji/article/241/2/1275/8046728) are in the `example` directory. Below are some of the figures from the paper. Please refer to the paper for full details. 
-
-The reflection traveltimes of the current version differ from those in the paper, mostly at far offsets, while the first arrivals are the same. The 2D forward modeling figures below show the current version. [example/eikonal](example/eikonal/README.md) describes the difference and compares the traveltimes with elastic wavefields and data.
 
 <p align="center">
   <img src="doc/forward/vp.png" alt="" width="240"><br>

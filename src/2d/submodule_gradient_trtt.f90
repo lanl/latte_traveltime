@@ -1,5 +1,5 @@
 !
-! © 2024-2026. Triad National Security, LLC. All rights reserved.
+! © 2024-2027. Triad National Security, LLC. All rights reserved.
 !
 ! This program was produced under U.S. Government contract 89233218CNA000001
 ! for Los Alamos National Laboratory (LANL), which is operated by
@@ -213,7 +213,7 @@ contains
                         do i = 1, nrefl + 1
                             eps = precond_eps*maxval(abs(energyp_all(:, :, i)))
                             if (eps > 0) then
-                                lamp = lamp - misfit_weight(i)*lamp_all(:, :, i)/(energyp_all(:, :, i) + eps)
+                                lamp = lamp - lamp_all(:, :, i)/(energyp_all(:, :, i) + eps)
                             end if
                         end do
 
@@ -221,7 +221,7 @@ contains
 
                         lamp = zeros(shot_nz, shot_nx)
                         do i = 1, nrefl + 1
-                            lamp = lamp + misfit_weight(i)*lamp_all(:, :, i)
+                            lamp = lamp + lamp_all(:, :, i)
                         end do
                         lamp = -lamp/vp(shot_nzbeg:shot_nzend, shot_nxbeg:shot_nxend)**3
 
@@ -337,11 +337,11 @@ contains
                         do i = 1, nrefl + 1
                             eps = maxval(abs(energyp_all(:, :, i)))*precond_eps
                             if (eps > 0) then
-                                lamp = lamp - misfit_weight(i)*lamp_all(:, :, i)/(energyp_all(:, :, i) + eps)
+                                lamp = lamp - lamp_all(:, :, i)/(energyp_all(:, :, i) + eps)
                             end if
                             eps = maxval(abs(energys_all(:, :, i)))*precond_eps
                             if (eps > 0) then
-                                lams = lams - misfit_weight(i)*lams_all(:, :, i)/(energys_all(:, :, i) + eps)
+                                lams = lams - lams_all(:, :, i)/(energys_all(:, :, i) + eps)
                             end if
                         end do
 
@@ -350,8 +350,8 @@ contains
                         lamp = zeros(shot_nz, shot_nx)
                         lams = zeros(shot_nz, shot_nx)
                         do i = 1, nrefl + 1
-                            lamp = lamp + misfit_weight(i)*lamp_all(:, :, i)
-                            lams = lams + misfit_weight(i)*lams_all(:, :, i)
+                            lamp = lamp + lamp_all(:, :, i)
+                            lams = lams + lams_all(:, :, i)
                         end do
                         lamp = -lamp/vp(shot_nzbeg:shot_nzend, shot_nxbeg:shot_nxend)**3
                         lams = -lams/vs(shot_nzbeg:shot_nzend, shot_nxbeg:shot_nxend)**3

@@ -703,6 +703,9 @@ contains
             ! Read observed data
             ttp_obs = load(tidy(dir_field)//'/shot_'//num2str(gmtr(ishot)%id)//'_traveltime_'//tidy(label)//'.bin', gmtr(ishot)%nr, nrefl + 1)
 
+            ! A receiver in air has zero traveltime, and its pick is not used
+            where (ttp_syn == 0 .and. spread(gmtr(ishot)%recr(:)%aoff, 2, nrefl + 1) > 0 .and. which_program /= 'tloc') ttp_obs = -1
+
             ! Compute traveltime misfit
             call traveltime_residual(ttp_syn, ttp_obs, weight, ttp_residual, ttp_misfit)
 

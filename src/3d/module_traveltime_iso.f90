@@ -1096,6 +1096,11 @@ contains
         end do
         !$omp end parallel do
 
+        if (.not. any(source_inside) .and. .not. present(reflector)) then
+            call warn(date_time_compact()//' Error: Shot '//num2str(geom%id)//' is in air (zero velocity). Exiting. ')
+            call mpistop
+        end if
+
         ! Check if receivers are at zero-velocity points
         receiver_inside = falses(geom%nr)
         !$omp parallel do private(i)
